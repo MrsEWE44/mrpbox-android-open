@@ -1,0 +1,53 @@
+# ---------------------------------------------------------------------------
+# Gradle / Android build output
+# ---------------------------------------------------------------------------
+.gradle/
+.kotlin/
+build/
+**/build/
+.cxx/
+**/.cxx/
+.externalNativeBuild/
+**/.externalNativeBuild/
+captures/
+output.json
+
+
+# ---------------------------------------------------------------------------
+# Local machine configuration
+# ---------------------------------------------------------------------------
+local.properties
+*.iml
+.idea/
+.vscode/
+
+# ---------------------------------------------------------------------------
+# Signing secrets - never commit these
+# ---------------------------------------------------------------------------
+*.jks
+*.keystore
+keystore.properties
+
+# ---------------------------------------------------------------------------
+# Generated packages and release artifacts
+# ---------------------------------------------------------------------------
+dist/
+*.apk
+!app/release/*.apk
+*.aab
+*.apk.sha256
+
+# ---------------------------------------------------------------------------
+# Logs, temporary files and OS noise
+# ---------------------------------------------------------------------------
+*.log
+*.hprof
+tmp/
+*.zip
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# Gradle can generate this when provisioning a JDK; it contains local paths.
+gradle-daemon-jvm.properties

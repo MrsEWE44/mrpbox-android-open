@@ -1,0 +1,27 @@
+// Top-level build file.
+buildscript {
+    repositories {
+        // Mainland China mirrors first, then the official repositories.
+        maven { url 'https://maven.aliyun.com/repository/google' }
+        maven { url 'https://maven.aliyun.com/repository/central' }
+        maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        // Pinned to 9.1.0: this is the newest AGP supported by the target
+        // Android Studio version.  Do not bump without updating the wrapper.
+        classpath 'com.android.tools.build:gradle:9.1.0'
+    }
+}
+
+ext {
+    COMPILE_SDK = 37
+    MIN_SDK = 21
+    TARGET_SDK = 36
+    NDK_VERSION = '29.0.14033849'
+}
+
+tasks.register('clean', Delete) {
+    delete rootProject.layout.buildDirectory
+}
