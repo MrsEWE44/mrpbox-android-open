@@ -1,5 +1,28 @@
 # 双界模拟器（MRPBox）
 
+<!-- 徽章仓库：MrsEWE44/mrpbox-android-open -->
+[![Android](https://img.shields.io/badge/Android-5.1%2B-3DDC84?style=flat&logo=android&logoColor=white)](#支持环境)
+[![Java](https://img.shields.io/badge/Java-21-ED8B00?style=flat&logo=openjdk&logoColor=white)](#构建)
+[![Gradle](https://img.shields.io/badge/Gradle-9.3.1-02303A?style=flat&logo=gradle&logoColor=white)](#构建)
+[![AGP](https://img.shields.io/badge/AGP-9.1.0-3DDC84?style=flat&logo=androidstudio&logoColor=white)](#构建)
+[![NDK](https://img.shields.io/badge/NDK-29.0.14033849-3DDC84?style=flat&logo=android&logoColor=white)](#构建)
+[![CMake](https://img.shields.io/badge/CMake-3.22.1-064F8C?style=flat&logo=cmake&logoColor=white)](#构建)
+[![C](https://img.shields.io/badge/C-Native_Core-00599C?style=flat&logo=c&logoColor=white)](#技术架构)
+[![Unicorn Engine](https://img.shields.io/badge/Unicorn_Engine-ARM_Emulation-6E4AFF?style=flat)](#mrp-运行时)
+[![J2ME](https://img.shields.io/badge/J2ME-MIDP_2.0-FF6F00?style=flat&logo=openjdk&logoColor=white)](#j2me-运行时)
+[![ABI](https://img.shields.io/badge/ABI-arm64--v8a_%7C_armeabi--v7a_%7C_x86__64_%7C_x86-3DDC84?style=flat&logo=android&logoColor=white)](#支持环境)
+[![License](https://img.shields.io/badge/License-GPL--2.0-blue)](LICENSE)
+[![Version](https://img.shields.io/badge/Version-1.0.1-green)](#更新日志)
+
+[![Stars](https://img.shields.io/github/stars/MrsEWE44/mrpbox-android-open?style=social)](https://github.com/MrsEWE44/mrpbox-android-open/stargazers)
+[![Forks](https://img.shields.io/github/forks/MrsEWE44/mrpbox-android-open?style=social)](https://github.com/MrsEWE44/mrpbox-android-open/network/members)
+[![Issues](https://img.shields.io/github/issues/MrsEWE44/mrpbox-android-open)](https://github.com/MrsEWE44/mrpbox-android-open/issues)
+[![Pull Requests](https://img.shields.io/github/issues-pr/MrsEWE44/mrpbox-android-open)](https://github.com/MrsEWE44/mrpbox-android-open/pulls)
+[![Downloads](https://img.shields.io/github/downloads/MrsEWE44/mrpbox-android-open/total?style=social)](https://github.com/MrsEWE44/mrpbox-android-open/releases)
+[![Release](https://img.shields.io/github/v/release/MrsEWE44/mrpbox-android-open)](https://github.com/MrsEWE44/mrpbox-android-open/releases)
+[![Last Commit](https://img.shields.io/github/last-commit/MrsEWE44/mrpbox-android-open)](https://github.com/MrsEWE44/mrpbox-android-open/commits)
+[![Contributors](https://img.shields.io/github/contributors/MrsEWE44/mrpbox-android-open)](https://github.com/MrsEWE44/mrpbox-android-open/graphs/contributors)
+
 **在 Android 手机上同时运行经典冒泡（MRP / Mythroad）与 Java（J2ME / JAR）游戏的双运行时模拟器。**
 
 双界模拟器把两类老游戏放进同一个游戏库：MRP 游戏由 Unicorn Engine 做 ARM 指令级模拟，J2ME 游戏通过内置 J2ME 运行时启动。应用提供统一的导入、图标、搜索、排序、历史、按键、画面、声音、截图、备份与恢复功能。
@@ -9,6 +32,10 @@
 - **最低系统：** Android 5.1（API 22）
 - **目标系统：** Android 16 / 17（targetSdk 37）
 - **支持 ABI：** `arm64-v8a`、`armeabi-v7a`、`x86_64`、`x86`
+- **仓库：** <https://github.com/MrsEWE44/mrpbox-android-open>
+- **联系 QQ：** 2835219651
+
+> **授权提示：** 本项目采用 **GPL-2.0**，与 Unicorn Engine 使用的主许可证保持一致。分发修改后的版本时，必须按 GPL-2.0 公开**完整对应源码**。详见 [许可证与致谢](#许可证与致谢)。
 
 > 本项目只提供模拟器，不包含任何商业游戏。游戏版权归原作者和发行商所有。
 
@@ -302,6 +329,13 @@
 
 ## 构建
 
+### 获取源码
+
+```bat
+git clone https://github.com/MrsEWE44/mrpbox-android-open.git
+cd mrpbox-android-open
+```
+
 ### 环境
 
 - Android Studio（支持 AGP **9.1.0**）
@@ -314,7 +348,7 @@
 
 ### 用 Android Studio 打开
 
-1. 直接用 Android Studio 打开 `mrpbox-android` 目录。
+1. 直接用 Android Studio 打开 `mrpbox-android-open` 目录。
 2. Gradle JDK 选择 Android Studio 自带的 JBR 21，或本机 JDK 21+。
 3. Sync 完成后应看到 `app`、`j2me`、`dexlib` 三个模块。
 4. 首次同步会自动下载 Gradle 9.3.1 和 AGP 9.1.0。
@@ -328,7 +362,7 @@
 set JAVA_HOME=<JDK 21+ 路径>
 set ANDROID_HOME=<Android SDK 路径>
 
-cd mrpbox-android
+cd mrpbox-android-open
 gradlew.bat :app:assembleDebug
 gradlew.bat :app:assembleRelease
 ```
@@ -345,7 +379,7 @@ Release 包包含四种 ABI。Unicorn 预编译库位于
 
 ### 签名
 
-在 `mrpbox-android/` 下创建 `keystore.properties`：
+在 `mrpbox-android-open/` 下创建 `keystore.properties`：
 
 ```properties
 storeFile=your-release.jks
@@ -354,7 +388,7 @@ keyAlias=你的别名
 keyPassword=你的密码
 ```
 
-把 `.jks` 和 `keystore.properties` 放在 `mrpbox-android/` 内。它们已被
+把 `.jks` 和 `keystore.properties` 放在 `mrpbox-android-open/` 内。它们已被
 `.gitignore` 排除。没有配置签名时，Release 构建会生成未签名 APK，避免误用测试签名。
 
 ---
@@ -362,9 +396,9 @@ keyPassword=你的密码
 ## 项目结构
 
 ```text
-mrpbox-android/
+mrpbox-android-open/
 ├── README.md
-├── LICENSE
+├── LICENSE                     # GPL-2.0（与 Unicorn Engine 一致）
 ├── .gitignore
 ├── docs/
 │   └── screenshots/            # 本 README 使用的手机截图
@@ -552,10 +586,35 @@ MRP 与 J2ME 的游戏、配置和核心文件分别存放，互不覆盖。
 
 ## 许可证与致谢
 
-- 本项目使用 **GNU General Public License v3.0**，见 [LICENSE](LICENSE)。
-- ARM 模拟基于 [Unicorn Engine](https://www.unicorn-engine.org/)。
-- MRP / Mythroad 运行时与字体、插件资源来自 Mythroad 兼容运行时。
-- J2ME 运行时基于 J2ME-Loader / MicroEmulator 等开源项目。
+本项目使用 [Unicorn Engine](https://www.unicorn-engine.org/) 做 ARM 指令级模拟，并静态链接其 `libunicorn.a`，因此整体按 Unicorn Engine 的 **GNU General Public License v2.0（GPL-2.0）** 发布。完整协议见 [LICENSE](LICENSE)。
+
+### 二次开发要求
+
+> **二次开发即开源：** 分发或预装基于本项目的修改版时，必须以 GPL-2.0 公开**完整对应源码**，包括修改后的 Java / C / CMake / Gradle 代码、构建脚本、安装脚本和第三方声明。分发时只提供二进制、只公开部分代码、把核心逻辑封装成闭源库或插件，均不符合 GPL-2.0。
+
+- 分发修改后的版本时，必须提供完整对应源码，或提供 GPL-2.0 允许的书面源码要约。
+- 必须保留版权声明、许可证文本和免责声明，不得删除或隐藏。
+- 修改过的文件必须显著标注修改内容与修改日期。
+- 衍生作品必须整体按 GPL-2.0 授权，不得附加额外限制。
+- 第三方组件（Unicorn Engine、J2ME-Loader、MicroEmulator、AndroidX 等）继续适用其各自许可证。
+- 本项目不包含任何游戏；游戏版权归原作者和发行商所有。
+
+> GPL-2.0 允许商业使用和收费分发，但分发二进制时必须提供完整对应源码，不能闭源分发修改版。GPL-2.0 不包含 AGPL 式的网络服务条款，SaaS 场景请自行评估。
+
+### 联系方式
+
+- **仓库：** <https://github.com/MrsEWE44/mrpbox-android-open>
+- **QQ：** 2835219651
+
+### 致谢
+
+| 项目 | 远程仓库 | 说明 |
+| --- | --- | --- |
+| **Unicorn Engine** | [unicorn-engine/unicorn](https://github.com/unicorn-engine/unicorn) | ARM / Thumb 指令级模拟，GPL-2.0 |
+| **vmrp / Mythroad** | [zengming00/vmrp](https://github.com/zengming00/vmrp) | MRP / Mythroad 运行时、字体与插件资源 |
+| **J2ME-Loader** | [nikita36078/J2ME-Loader](https://github.com/nikita36078/J2ME-Loader) | J2ME 运行时 |
+| **MicroEmulator** | [tisoft/microemu](https://github.com/tisoft/microemu) | J2ME API / 类库 |
+
 - 感谢所有为 MRP 模拟、Unicorn 和 Android 原生开发做出贡献的开源项目。
 
 > 本项目与任何商业游戏厂商无关；游戏名称、商标和版权归各自权利人所有。
