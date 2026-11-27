@@ -24,3 +24,4 @@ rootProject.name = "mrpbox-android"
 include ':app'
 include ':j2me'
 include ':dexlib'
+include ':symbian'

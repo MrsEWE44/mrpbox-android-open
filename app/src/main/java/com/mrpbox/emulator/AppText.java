@@ -109,7 +109,7 @@ public final class AppText {
         public static final String WIDTH_RANGE_PREFIX = "宽度和高度范围为 ";
         public static final String PIXEL_SUFFIX = " 像素";
         public static final String MEMORY_SET_PREFIX = "内存已设为 ";
-        public static final String IMPORT_FOLDER = "导入文件夹（MRP + JAR + ZIP）";
+        public static final String IMPORT_FOLDER = "导入文件夹（MRP + JAR + SIS + ZIP）";
         public static final String DIRECT_RUN_GAME = "直接运行游戏";
     }
 
@@ -160,7 +160,7 @@ public final class AppText {
         public static final String IMPORT_MRP_DESC = "从系统文件选择器选择一个或多个 .mrp";
         public static final String IMPORT_JAR_DESC = "从系统文件选择器选择一个或多个 .jar";
         public static final String IMPORT_FOLDER_DESC =
-                "递归扫描文件夹及所有子文件夹，导入其中的 MRP、JAR 和同名资源包 ZIP";
+                "递归扫描文件夹及所有子文件夹，导入其中的 MRP、JAR、塞班 SIS / SISX 和同名资源包 ZIP";
         public static final String DIRECT_RUN_DESC = "选择 MRP 或 JAR 文件直接运行，不复制到游戏库";
         public static final String NO_PERMISSION = "未获得文件访问权限";
         public static final String DIR_UNAVAILABLE = "目录不可用";
@@ -187,7 +187,7 @@ public final class AppText {
         }
 
         public static final String APP_NAME = "双界模拟器";
-        public static final String APP_TAGLINE = "MRP + J2ME 双运行时游戏盒";
+        public static final String APP_TAGLINE = "MRP + J2ME + 塞班 游戏盒";
         public static final String GAME_LIBRARY = "游戏库";
         public static final String HISTORY = "历史记录";
         public static final String SEARCH_GAME = "搜索游戏";
@@ -233,6 +233,7 @@ public final class AppText {
         public static final String DELETE_RECORD = "删除记录";
         public static final String HISTORY_DELETED = "已删除历史记录";
         public static final String DELETE_MRP = "删除 MRP";
+        public static final String DELETE_GAME = "删除游戏";
         public static final String SAVES_KEPT = "游戏存档不会被删除。";
         public static final String DELETE_FAILED = "删除失败";
         public static final String EXIT_APP_CONFIRM = "确定退出双界模拟器吗？";
@@ -334,6 +335,111 @@ public final class AppText {
         public static final String BACKUP_ILLEGAL_PATH = "备份文件包含非法路径";
         public static final String NO_BACKUP_FILE = "无法读取备份文件";
         public static final String SELECTED_FILE = "所选文件";
+    }
+
+    // ---------------------------------------------------------------- 塞班 S60
+
+    public static final class Symbian {
+        private Symbian() {
+        }
+
+        public static final String TITLE = "塞班 S60";
+        public static final String TYPE = "Symbian S60v3";
+        public static final String RUNTIME = "EKA2L1";
+        public static final String IMPORT_SIS = "导入塞班 SIS / SISX 游戏与软件";
+        public static final String IMPORT_SIS_DESC = "安装 .sis / .sisx 塞班软件和游戏（需要 5320 固件）";
+        public static final String INSTALLING = "正在安装塞班软件…";
+        public static final String INSTALL_TITLE = "塞班软件安装";
+        public static final String INSTALL_RESULT = "已安装：";
+        public static final String INSTALL_FAILED_LIST = "未能安装的文件：";
+        public static final String NOT_SIS = "（不是 SIS / SISX 文件）";
+        public static final String NO_NEW_APP =
+                "没有发现新应用，可能该软件已经安装过，或安装包没有可启动的程序。";
+        public static final String INVALID_APP = "无效的塞班应用";
+        public static final String APP_MISSING = "该塞班软件已不存在，请重新安装后再启动。";
+        public static final String NO_PICTURE_TITLE = "没有检测到画面";
+        public static final String NO_PICTURE_MESSAGE =
+                "该塞班软件长时间没有绘制任何内容，可能与当前 5320 固件不兼容，"
+                        + "或依赖已经停止运行的网络服务（例如旧版安全软件和浏览器的下载/激活服务）。\n\n"
+                        + "可以重新运行一次，或退出返回游戏库。";
+        public static final String RETRY = "重新运行";
+        public static final String KEEP_WAITING = "继续等待";
+        public static final String LAUNCH_NO_PROGRAM =
+                "该安装包没有包含可执行的主程序，无法运行。\n\n"
+                        + "常见于“下载器 / 在线安装包”版本：安装包只注册了软件，"
+                        + "真正的主程序需要联网下载。\n\n"
+                        + "请换用包含完整程序的 SIS / SISX 安装包。";
+        public static final String EXIT_GAME = "退出";
+        public static final String STARTING = "正在启动塞班模拟器…";
+        public static final String LAUNCH_FAILED = "启动塞班应用失败：";
+        public static final String ENGINE_FAILED = "塞班模拟器初始化失败：";
+        public static final String UNSUPPORTED_CPU =
+                "当前设备的处理器架构没有内置塞班模拟器核心，无法运行 SIS 软件。";
+        public static final String UNINSTALL_TITLE = "卸载塞班软件";
+        public static final String UNINSTALL_MESSAGE = "软件及其数据会被一并移除。";
+        public static final String UNINSTALLED = "已卸载";
+        public static final String FIRMWARE_TITLE = "需要塞班固件";
+        public static final String FIRMWARE_MESSAGE =
+                "首次运行塞班模拟器需要 5320 固件（5320.ROM 与 5320.RPKG）。\n\n"
+                        + "可以把这两个文件放到以下任一位置：\n"
+                        + "· 手机存储/Android/data/com.mrpbox.emulator/files/firmware/\n"
+                        + "· 手机存储/sisrom/5320/\n"
+                        + "· 手机存储/Download/sisrom/5320/\n\n"
+                        + "也可以直接点击“选择固件文件夹”，选中存放固件的文件夹，"
+                        + "应用会自动复制并安装固件。";
+        public static final String CHOOSE_FIRMWARE = "选择固件文件夹";
+        public static final String FIRMWARE_INSTALLING = "正在安装塞班固件（5320）…";
+        public static final String FIRMWARE_NOT_FOUND = "所选文件夹中没有找到 5320.ROM";
+        public static final String FIRMWARE_NO_RPKG =
+                "固件已安装，但没有找到 5320.RPKG，部分系统功能可能不可用";
+        public static final String FIRMWARE_READY = "塞班固件安装完成";
+        public static final String FIRMWARE_RESTART =
+                "塞班固件（5320）已安装完成。\n\n"
+                        + "塞班核心只在启动时加载设备，需要重启应用才能生效。"
+                        + "重启后会自动继续安装刚才选择的 SIS 软件。";
+        public static final String RESTART_NOW = "立即重启";
+        public static final String INSTALL_RESTART =
+                "塞班软件已安装完成。\n\n"
+                        + "塞班系统只在启动时读取软件列表，需要重启应用后新软件才会出现在游戏库中。";
+        public static final String SYNC_ADDED = "已加载 ";
+        public static final String INSTALLED = "已安装";
+
+        // 显示与设置
+        public static final String SCALE_FILL = "拉伸填满";
+        public static final String SCALE_FIT = "适应屏幕";
+        public static final String SCALE_NONE = "原始大小";
+        public static final String SCALE_RATIO = "画面缩放";
+        public static final String KEYPAD_OPACITY = "按键透明度";
+        public static final String KEYPAD_SCALE = "按键大小（自定义布局）";
+        public static final String VIBRATION = "按键振动";
+        public static final String SCREENSHOT_FAILED = "保存塞班截图失败";
+        public static final String RESTART_CONFIRM = "重新运行会结束当前塞班程序并重新启动它。";
+        public static final String EXIT_CONFIRM = "退出后塞班程序将结束，下次从游戏库重新启动。";
+
+        // 设置页「塞班系统」分组
+        public static final String SECTION_SETTINGS = "塞班系统";
+        public static final String SETTINGS_SUBTITLE =
+                "塞班 S60v3（EKA2L1）的固件、画面与按键设置";
+        public static final String DEVICE = "设备固件";
+        public static final String DEVICE_HINT = "选择要使用的塞班手机固件（重新进入游戏后生效）";
+        public static final String DEVICE_NONE = "未安装固件";
+        public static final String SHOW_BUILTIN = "显示固件自带的软件和游戏";
+        public static final String SHOW_BUILTIN_HINT =
+                "打开后，5320 固件内置的应用（如 Zip 管理器、Quickoffice、内置游戏）也会出现在游戏库";
+        public static final String SHOW_BUILTIN_LOADING = "正在读取固件自带软件…";
+        public static final String SHOW_BUILTIN_DONE = "塞班软件列表已更新";
+        public static final String TOUCH_INPUT = "触摸屏输入";
+        public static final String TOUCH_INPUT_HINT = "5320 为非触摸机型，一般保持关闭；触摸机型固件可开启";
+        public static final String RESET = "恢复塞班默认参数";
+        public static final String RESET_DONE = "塞班参数已恢复默认";
+        public static final String FONT_READY = "已安装中文字体补丁";
+        public static final String SCALE_HINT = "决定塞班画面如何铺满屏幕";
+        public static final String RATIO_HINT = "在所选显示方式基础上再放大或缩小";
+        public static final String ORIENTATION_HINT = "竖屏、横屏或跟随手机方向";
+        public static final String KEYPAD_HINT = "与 MRP / J2ME 共用同一套虚拟按键布局";
+        public static final String SETTINGS_NOTE =
+                "塞班核心已内置中文回退字体，可修复固件字体缺少汉字时的「口口」方块。"
+                        + "固件自带的软件和游戏默认不显示，可打开上方开关后回到游戏库查看。";
     }
 
     // ---------------------------------------------------------------- 文件管理
@@ -505,11 +611,11 @@ public final class AppText {
                 "内置统一的游戏库和导入、画面、按键、声音、截图、备份与恢复功能，";
         public static final String ABOUT_LINE3 = "让经典游戏在现在的手机上继续运行。";
         public static final String MRP_NOTE_EXACT = "内存修改只会在下一次启动 MRP 时生效，加速可以在游戏内实时调整。声音支持 MIDI、WAV、MP3、AMR、M4A、FLAC 以及 8kHz 16bit PCM。";
-        public static final String DATA_DIR_SETTINGS = "MRP 数据目录";
+        public static final String DATA_DIR_SETTINGS = "数据目录（MRP / J2ME / 塞班）";
         public static final String DATA_DIR_HINT =
-                "mythroad 与 MRP 资源包位置；可放到 Android/data/包名/files，方便用文件管理器编辑";
+                "mythroad、J2ME 与塞班数据位置；切换时会把三者一起移动到新目录";
         public static final String DATA_DIR_NOTE =
-                "MRP 与 JAR 游戏都保存在应用专属目录，卸载应用会一并删除。直接运行的游戏会保留在历史记录中。";
+                "MRP、JAR 与塞班软件都保存在应用专属目录，切换目录会一并移动，卸载应用会全部删除。直接运行的游戏会保留在历史记录中。";
         public static final String CUSTOM_FOLDER_PATH = "自定义文件夹路径...";
         public static final String DATA_DIR = "数据目录";
         public static final String OPEN_FOLDER_PICKER_FAILED = "无法打开文件夹选择器";

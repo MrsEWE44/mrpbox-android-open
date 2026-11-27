@@ -436,6 +436,25 @@ public class MicroActivity extends AppCompatActivity {
 		alertBuilder.create().show();
 	}
 
+	/**
+	 * Destroys the running MIDlet and terminates the runtime process.  The host
+	 * activity calls this when the game window is really being closed, so the
+	 * game cannot keep running in the background after "exit game" or after the
+	 * whole emulator app is closed.
+	 */
+	public void shutdownRuntime() {
+		MidletThread.destroyApp();
+	}
+
+	/**
+	 * Destroys the current MIDlet and schedules a relaunch of the same game in
+	 * a fresh process.  Used by the in-game "restart" action.
+	 */
+	public void restartRuntime() {
+		MidletThread.startAfterDestroy = new String[]{appName, appPath, null};
+		MidletThread.destroyApp();
+	}
+
 	@Override
 	public boolean dispatchKeyEvent(KeyEvent event) {
 		if (event.getKeyCode() == KeyEvent.KEYCODE_MENU)

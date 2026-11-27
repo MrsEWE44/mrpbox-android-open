@@ -19,12 +19,12 @@
 #include <emscripten.h>
 #endif
 
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
 /*
- * Debug-only crash forensics.  When the guest jumps somewhere unmapped we
- * need to know where it came from, otherwise the only symptom is the generic
- * "invalid memory fetch" dialog.  None of this code is compiled into release
- * builds.
+ * Crash forensics for native MRP debugging.  This is disabled in every build
+ * by default (including debug builds) so the app does not emit MRPBoxDiag
+ * logcat output.  Enable it explicitly with the CMake option
+ * -DMRPBOX_DIAGNOSTICS=ON when investigating a guest crash.
  */
 #include <android/log.h>
 #define DIAG_TAG "MRPBoxDiag"
@@ -448,7 +448,7 @@ static uint8_t g_smcDirtyMap[SMC_SLOT_COUNT / 8];
 static volatile uint32_t g_smcAnyDirty;
 static volatile uint32_t g_smcNeedsFlush;
 static volatile uint32_t g_smcStopAddr;
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
 static volatile uint32_t g_smcLastWAddr, g_smcLastWPc, g_smcLastWLr;
 #endif
 
@@ -505,7 +505,7 @@ static void diag_hook_code_write(uc_engine *uc, uc_mem_type type, uint64_t addre
             break;
         }
     }
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
     if ((uint32_t)address >= 0x2db000u && (uint32_t)address < 0x2dc000u) {
         g_smcLastWAddr = (uint32_t)address;
         uc_reg_read(uc, UC_ARM_REG_PC, &g_smcLastWPc);
@@ -558,7 +558,7 @@ static void diag_hook_code_write(uc_engine *uc, uc_mem_type type, uint64_t addre
 }
 
 /* Fires once per translated block, right before it executes. */
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
 static struct {
     uint32_t address;
     uint32_t word;
@@ -569,7 +569,7 @@ static volatile uint32_t g_blkRingCount;
 static void diag_hook_block_smc(uc_engine *uc, uint64_t address, uint32_t size,
                                 void *user_data) {
     (void)user_data;
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
     if (address >= 0x2f7000ull && address < 0x2f7100ull) {
         uint32_t idx = g_blkRingCount;
         uint32_t word = 0;
@@ -609,7 +609,7 @@ static void smc_clear_dirty(void) {
     g_smcAnyDirty = 0;
 }
 
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
 static void diag_dump_freelist(uc_engine *uc, const char *why);
 
 /* The game.ext veneer at 0x2d45f4 calls *(sb+0x68) (memset2 in this build).
@@ -1312,7 +1312,7 @@ static void br_mr_malloc(BridgeMap *o, uc_engine *uc) {
     uint32_t len;
     uc_reg_read(uc, UC_ARM_REG_R0, &len);
     void *p = my_mallocExt(len);
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
     {
         uint32_t lr = 0;
         uc_reg_read(uc, UC_ARM_REG_LR, &lr);
@@ -1332,7 +1332,7 @@ static void br_mr_malloc(BridgeMap *o, uc_engine *uc) {
 #endif
     if (p) {
         uint32_t ret = toMrpMemAddr(p);
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
         if (len >= 0x10000u) {
             __android_log_print(ANDROID_LOG_ERROR, DIAG_TAG,
                                 "big malloc ret len=%u addr=%08x", len, ret);
@@ -1349,7 +1349,7 @@ static void br_mr_free(BridgeMap *o, uc_engine *uc) {
     uint32_t p, len;
     uc_reg_read(uc, UC_ARM_REG_R0, &p);
     uc_reg_read(uc, UC_ARM_REG_R1, &len);
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
     if (len >= 0x10000u || (p >= 0x2db000u && p < 0x370000u)) {
         diag_note_api("mr_free", p, len, 0, 0, 0, 1);
     }
@@ -1375,7 +1375,7 @@ static void br_mr_realloc(BridgeMap *o, uc_engine *uc) {
         return;
     }
     void *block = my_reallocExt(getMrpMemPtr(p), len);
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
     {
         static int reallocLogCount = 0;
         if (reallocLogCount < 80) {
@@ -1602,7 +1602,7 @@ static void br_decodeImage(BridgeMap *o, uc_engine *uc) {
 
     uint16_t *out = (uint16_t *)getMrpMemPtr(outPtr);
     if (out != NULL && decode_slg_to_rgb565(data, len, out, 0, w, h)) {
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
         __android_log_print(ANDROID_LOG_ERROR, DIAG_TAG,
                             "decodeImage SLG ok req=%ux%u", w, h);
 #endif
@@ -1614,7 +1614,7 @@ static void br_decodeImage(BridgeMap *o, uc_engine *uc) {
     int iw = 0;
     int ih = 0;
     int comp = 0;
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
     {
         static int decLogs = 0;
         if (decLogs < 120) {
@@ -1630,7 +1630,7 @@ static void br_decodeImage(BridgeMap *o, uc_engine *uc) {
 #endif
     unsigned char *rgb = stbi_load_from_memory(data, (int)len, &iw, &ih, &comp, 3);
     if (rgb == NULL) {
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
         {
             char hex[3 * 32 + 1];
             int n = 0;
@@ -1691,7 +1691,7 @@ static void br_decodeImage(BridgeMap *o, uc_engine *uc) {
         SET_RET_V(MR_FAILED);
         return;
     }
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
     __android_log_print(ANDROID_LOG_ERROR, DIAG_TAG,
                         "decodeImage OK iw=%d ih=%d comp=%d req=%ux%u name=%s",
                         iw, ih, comp, w, h, fileName ? fileName : "(raw)");
@@ -1722,7 +1722,7 @@ static void br_mr_open(BridgeMap *o, uc_engine *uc) {
     uc_reg_read(uc, UC_ARM_REG_R1, &mode);
     char *filenameStr = getMrpMemPtr(filename);
     int32_t ret = my_open(filenameStr, mode);
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
     __android_log_print(ANDROID_LOG_ERROR, DIAG_TAG,
                         "open name=%s mode=%u ret=%d",
                         filenameStr ? filenameStr : "(null)", mode, ret);
@@ -1735,7 +1735,7 @@ static void br_mr_close(BridgeMap *o, uc_engine *uc) {
     uint32_t f, ret;
     uc_reg_read(uc, UC_ARM_REG_R0, &f);
     ret = my_close(f);
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
     __android_log_print(ANDROID_LOG_ERROR, DIAG_TAG,
                         "close f=%u ret=%d", f, ret);
 #endif
@@ -1775,7 +1775,7 @@ static void br_mr_read(BridgeMap *o, uc_engine *uc) {
     if (ret > 0) {
         smc_mark_dirty_range(p, (uint32_t)ret);
     }
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
     if (l == 0x2c) {
         __android_log_print(ANDROID_LOG_ERROR, DIAG_TAG,
                             "platform read f=%u l=%u ret=%d", f, l, ret);
@@ -1851,7 +1851,7 @@ static void br_get_uptime_ms(BridgeMap *o, uc_engine *uc) {
 static void br_log(BridgeMap *o, uc_engine *uc) {
     // Guest diagnostics are intentionally discarded in release builds.
     (void)o;
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
     if (!diag_deep_trace_enabled()) {
         return;
     }
@@ -1907,7 +1907,7 @@ static void br_mem_get(BridgeMap *o, uc_engine *uc) {
     }
     uint32_t buffer = pool ? toMrpMemAddr(pool) : 0;
 
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
     __android_log_print(ANDROID_LOG_ERROR, DIAG_TAG,
                         "mem_get len=0x%x base=0x%08x", len, buffer);
 #endif
@@ -2175,7 +2175,7 @@ static void br_mr_playSound(BridgeMap *o, uc_engine *uc) {
     SET_RET_V(js_mr_playSound(type, getMrpMemPtr(data), dataLen, loop));
 #else
     int32_t ret = android_playSound(type, getMrpMemPtr(data), dataLen, loop);
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
     {
         static int sndLogs = 0;
         if (sndLogs < 60) {
@@ -2702,7 +2702,7 @@ static void hook_code(uc_engine *uc, uint64_t address, uint32_t size, void *user
     if (mobj) {
         BridgeMap *obj = mobj->data;
         if (obj->type == MAP_FUNC) {
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
             uint32_t arg0 = 0, arg1 = 0, arg2 = 0, arg3 = 0;
             uc_reg_read(uc, UC_ARM_REG_R0, &arg0);
             uc_reg_read(uc, UC_ARM_REG_R1, &arg1);
@@ -2713,7 +2713,7 @@ static void hook_code(uc_engine *uc, uint64_t address, uint32_t size, void *user
                 char message[160];
                 snprintf(message, sizeof(message),
                          "游戏调用了尚未实现的系统函数：%s", obj->name);
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
                 {
                     uint32_t flr = 0;
                     uc_reg_read(uc, UC_ARM_REG_LR, &flr);
@@ -2734,7 +2734,7 @@ static void hook_code(uc_engine *uc, uint64_t address, uint32_t size, void *user
                 obj->fn(obj, uc);
             }
 
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
             {
                 uint32_t ret = 0;
                 uc_reg_read(uc, UC_ARM_REG_R0, &ret);
@@ -2832,7 +2832,7 @@ static void runCode(uc_engine *uc, uint32_t startAddr, uint32_t stopAddr, bool i
     // Note we start at ADDRESS | 1 to indicate THUMB mode.
     startAddr = isThumb ? (startAddr | 1) : startAddr;
 
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
     {
         static int runLogCount = 0;
         if (runLogCount < 20) {
@@ -2860,7 +2860,7 @@ static void runCode(uc_engine *uc, uint32_t startAddr, uint32_t stopAddr, bool i
             g_codeFlushes++;
             /* uc_emu_start() picks Thumb from bit 0 of the start address. */
             startAddr = flushPc | ((flushCpsr & 0x20u) ? 1u : 0u);
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
             if (g_codeFlushes <= 25 || (g_codeFlushes % 2000) == 0) {
                 __android_log_print(ANDROID_LOG_ERROR, DIAG_TAG,
                                     "smc flush #%u resume=%08x (thumb=%d) lastW=%08x/%08x",
@@ -2871,7 +2871,7 @@ static void runCode(uc_engine *uc, uint32_t startAddr, uint32_t stopAddr, bool i
 #endif
             continue;
         }
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
         if (err != UC_ERR_OK) {
             uint32_t faultPc = 0, faultLr = 0, faultCpsr = 0, faultSp = 0;
             uc_reg_read(uc, UC_ARM_REG_PC, &faultPc);
@@ -2904,7 +2904,7 @@ static void runCode(uc_engine *uc, uint32_t startAddr, uint32_t stopAddr, bool i
         if (lr < 0x10000 || lr == pc || !fault_pc_is_data(uc, pc)) {
             break;
         }
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
         __android_log_print(ANDROID_LOG_ERROR, DIAG_TAG,
                             "recover data call pc=0x%08x lr=0x%08x", pc, lr);
 #endif
@@ -2912,7 +2912,7 @@ static void runCode(uc_engine *uc, uint32_t startAddr, uint32_t stopAddr, bool i
         recovered++;
     }
 
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
     {
         static uint32_t lastLoggedSp = 0;
         static int endLogCount = 0;
@@ -2928,7 +2928,7 @@ static void runCode(uc_engine *uc, uint32_t startAddr, uint32_t stopAddr, bool i
 #endif
 
     if (err) {
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
         diag_dump_crash(uc, startAddr, stopAddr, isThumb, err);
 #endif
         char message[192];
@@ -2966,7 +2966,7 @@ uc_err bridge_init(uc_engine *uc) {
                     (uint64_t)1, (uint64_t)0, 0);
     }
 #endif
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
     if (diag_deep_trace_enabled()) {
         uc_hook diagMalloc;
         uc_err hookErr = uc_hook_add(uc, &diagMalloc, UC_HOOK_CODE,

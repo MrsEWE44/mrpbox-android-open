@@ -79,6 +79,8 @@ public class J2meGameActivity extends MicroActivity implements KeypadView.OnKeyE
     private boolean soundOn = true;
     private boolean showFps;
     private Runnable pendingApply;
+    /** True once the J2ME runtime has been told to stop, for any reason. */
+    private boolean runtimeClosing;
 
     private interface Choice {
         void onChoice(int index);
@@ -136,6 +138,13 @@ public class J2meGameActivity extends MicroActivity implements KeypadView.OnKeyE
     protected void onDestroy() {
         if (overlayAutoHide != null) {
             overlayAutoHide.release();
+        }
+        // Closing the game window (menu "exit", task removal, system destroy)
+        // must also stop the MIDlet thread; otherwise the game keeps running in
+        // the :midlet process after we return to the library.
+        if (!isChangingConfigurations() && !runtimeClosing) {
+            runtimeClosing = true;
+            shutdownRuntime();
         }
         super.onDestroy();
     }
@@ -1197,10 +1206,12 @@ public class J2meGameActivity extends MicroActivity implements KeypadView.OnKeyE
     }
 
     private void restartGame() {
+        if (runtimeClosing) {
+            return;
+        }
+        runtimeClosing = true;
         try {
-            Intent intent = new Intent(getIntent());
-            finish();
-            startActivity(intent);
+            restartRuntime();
         } catch (Throwable t) {
             AppErrors.report(this, AppText.Keypad.CANNOT_RERUN, t);
         }
@@ -1304,7 +1315,9 @@ public class J2meGameActivity extends MicroActivity implements KeypadView.OnKeyE
             case 13: return javax.microedition.lcdui.Canvas.KEY_DOWN;
             case 14: return javax.microedition.lcdui.Canvas.KEY_LEFT;
             case 15: return javax.microedition.lcdui.Canvas.KEY_RIGHT;
-            case 20: return javax.microedition.lcdui.Canvas.KEY_NUM5;
+            // J2ME Loader's virtual "F" key sends Canvas.KEY_FIRE; the number 5
+            // is a separate key and must not be used for select/confirm.
+            case 20: return javax.microedition.lcdui.Canvas.KEY_FIRE;
             case 17: return javax.microedition.lcdui.Canvas.KEY_SOFT_LEFT;
             case 18: return javax.microedition.lcdui.Canvas.KEY_SOFT_RIGHT;
             case 19: return javax.microedition.lcdui.Canvas.KEY_SEND;
@@ -1347,7 +1360,7 @@ public class J2meGameActivity extends MicroActivity implements KeypadView.OnKeyE
             case 13: return KeyEvent.KEYCODE_DPAD_DOWN;
             case 14: return KeyEvent.KEYCODE_DPAD_LEFT;
             case 15: return KeyEvent.KEYCODE_DPAD_RIGHT;
-            case 20: return KeyEvent.KEYCODE_5;
+            case 20: return KeyEvent.KEYCODE_ENTER;
             case 17: return KeyEvent.KEYCODE_SOFT_LEFT;
             case 18: return KeyEvent.KEYCODE_SOFT_RIGHT;
             case 19: return KeyEvent.KEYCODE_CALL;

@@ -28,6 +28,13 @@ target_include_directories(mrpbox PRIVATE
 
 target_compile_definitions(mrpbox PRIVATE MRPBOX)
 
+# Native crash-forensics logging (logcat tag MRPBoxDiag).  Off by default for
+# both debug and release builds; enable only for manual crash investigations.
+option(MRPBOX_DIAGNOSTICS "Enable verbose MRPBox native diagnostics" OFF)
+if (MRPBOX_DIAGNOSTICS)
+    target_compile_definitions(mrpbox PRIVATE MRPBOX_DIAGNOSTICS)
+endif()
+
 target_compile_options(mrpbox PRIVATE
         -Wall
         -Wno-unused-variable

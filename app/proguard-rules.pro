@@ -23,10 +23,22 @@
 # The native layer calls these Java callbacks by name through JNI.
 -keep class com.mrpbox.emulator.** { *; }
 
+# EKA2L1 (Symbian) native library looks these classes up with FindClass() and
+# calls them through JNI, and the emulator screen is launched by class name.
+-keep class com.github.eka2l1.** { *; }
+-keep class org.yaml.snakeyaml.** { *; }
+-dontwarn com.github.eka2l1.**
+-dontwarn org.yaml.snakeyaml.**
+-dontwarn com.google.gson.**
+-dontwarn io.reactivex.**
+-dontwarn org.reactivestreams.**
+-dontwarn com.nikita36078.**
+-dontwarn yuku.ambilwarna.**
+-dontwarn com.skydoves.expandablelayout.**
+
 # Apache Commons Compress looks up optional compressor implementations at
 # runtime.  R8 cannot see all of those references, so keep the library intact.
 -keep class org.apache.commons.compress.** { *; }
--keep class org.tukaani.xz.** { *; }
 -dontwarn org.apache.commons.compress.**
 -dontwarn org.tukaani.xz.**
 
@@ -34,8 +46,7 @@
 
 
 # J2ME games are loaded from a separate DEX and resolve these APIs by their
-# original class names, so R8 must not rename or remove them.
--keep class javax.microedition.** { *; }
+# original class names, so R8 must not rename or remove them.-keep class javax.microedition.** { *; }
 -keep class javax.wireless.** { *; }
 -keep class javax.bluetooth.** { *; }
 -keep class javax.obex.** { *; }

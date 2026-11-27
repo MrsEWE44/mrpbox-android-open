@@ -96,7 +96,7 @@ public final class SimpleCrashHandler implements Thread.UncaughtExceptionHandler
                     .getPackageInfo(app.getPackageName(), 0);
             sb.append(info.versionName).append(" (").append(info.versionCode).append(")\n");
         } catch (Exception ignored) {
-            sb.append("1.0.1 (2)\n");
+            sb.append("1.1.0 (8)\n");
         }
         sb.append("设备：").append(Build.MANUFACTURER).append(' ')
                 .append(Build.MODEL).append('\n');

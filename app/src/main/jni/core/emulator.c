@@ -14,7 +14,7 @@
 #include <emscripten.h>
 #endif
 
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
 #include <android/log.h>
 #endif
 
@@ -119,7 +119,7 @@ uc_engine *initEmulator() {
      * 32-bit ARM model with VFPv4/NEON, which matches those phones.
      */
     uc_err cpuErr = uc_ctl_set_cpu_model(uc, UC_CPU_ARM_CORTEX_A15);
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
     __android_log_print(ANDROID_LOG_ERROR, "MRPBoxDiag",
                         "cpu model set: %d", (int)cpuErr);
 #endif
@@ -336,7 +336,7 @@ static void enableGuestSound(void) {
         }
         mem[soundOn - CODE_ADDRESS] = 1;
         g_guestSoundOnAddr = soundOn;
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
         __android_log_print(ANDROID_LOG_ERROR, "MRPBoxDiag",
                             "guest soundOn=%08x table=%08x",
                             soundOn, CODE_ADDRESS + i * 4u);

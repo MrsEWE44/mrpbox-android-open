@@ -68,7 +68,7 @@ public final class ErrorDialog {
                     .getPackageInfo(activity.getPackageName(), 0);
             sb.append(info.versionName).append(" (").append(info.versionCode).append(")\n");
         } catch (Exception ignored) {
-            sb.append("1.0.1 (2)\n");
+            sb.append("1.1.0 (8)\n");
         }
         sb.append(AppText.Errors.DEVICE_LABEL).append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
         sb.append(AppText.Errors.SYSTEM_LABEL).append(Build.VERSION.RELEASE)

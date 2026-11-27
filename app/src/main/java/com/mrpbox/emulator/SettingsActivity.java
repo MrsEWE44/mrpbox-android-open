@@ -50,6 +50,14 @@ public class SettingsActivity extends Activity {
     private Switch j2meAaSwitch;
     private Switch j2meTouchSwitch;
     private Switch j2meVibrateSwitch;
+    private TextView symbianDeviceValue;
+    private TextView symbianScaleValue;
+    private TextView symbianRatioValue;
+    private TextView symbianOrientationValue;
+    private TextView symbianKeypadValue;
+    private Switch symbianBuiltinSwitch;
+    private Switch symbianVibrateSwitch;
+    private Switch symbianTouchSwitch;
     private ProfileModel j2meTemplate;
     private boolean builtDarkTheme;
 
@@ -83,6 +91,7 @@ public class SettingsActivity extends Activity {
         buildSharedDisplaySection();
         buildMrpSection();
         buildJ2meSection();
+        buildSymbianSection();
         buildKeypadSection();
         buildLibrarySection();
         buildBackupSection();
@@ -109,6 +118,13 @@ public class SettingsActivity extends Activity {
                     @Override
                     public void onClick(View v) {
                         goMain(MainActivity.ACTION_IMPORT_JAR);
+                    }
+                });
+        ui.addRow(card, AppText.Symbian.IMPORT_SIS, AppText.Symbian.IMPORT_SIS_DESC, "",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        goMain(MainActivity.ACTION_IMPORT_SIS);
                     }
                 });
         ui.addRow(card, AppText.Glue.IMPORT_FOLDER,
@@ -246,7 +262,7 @@ public class SettingsActivity extends Activity {
         }
         new AlertDialog.Builder(this)
                 .setTitle(AppText.Settings.SWITCH_DATA_DIR)
-                .setMessage("将把当前 mythroad 和配置文件移动到：\n" + newRoot.getAbsolutePath())
+                .setMessage("将把 mythroad、J2ME 与塞班数据一起移动到：\n" + newRoot.getAbsolutePath())
                 .setNegativeButton(AppText.CANCEL, null)
                 .setPositiveButton(AppText.OK, (d, w) -> {
                     final ProgressDialog dialog = new ProgressDialog(this);
@@ -254,13 +270,44 @@ public class SettingsActivity extends Activity {
                     dialog.setCancelable(false);
                     dialog.show();
                     new Thread(() -> {
-                        DataPaths.switchTo(this, newRoot);
+                        File oldRoot = DataPaths.getRoot(SettingsActivity.this);
+                        DataPaths.switchTo(SettingsActivity.this, newRoot);
+                        DataRoots.relocate(SettingsActivity.this, oldRoot, newRoot);
+                        DataRoots.apply(SettingsActivity.this);
                         runOnUiThread(() -> {
                             dialog.dismiss();
                             refreshValues();
-                            Toast.makeText(this, AppText.Settings.DATA_DIR_SWITCHED, Toast.LENGTH_SHORT).show();
+                            Toast.makeText(SettingsActivity.this,
+                                    AppText.Settings.DATA_DIR_SWITCHED, Toast.LENGTH_SHORT).show();
+                            promptRestartAfterMove();
                         });
                     }, "mrpbox-data-switch").start();
+                })
+                .show();
+    }
+
+    /**
+     * The MRP runtime reads its root on the fly, but J2ME and EKA2L1 cache
+     * their working directory, so a restart is required after moving data.
+     */
+    private void promptRestartAfterMove() {
+        new AppDialog.Builder(this)
+                .title(AppText.Settings.SWITCH_DATA_DIR)
+                .message("数据目录已切换，J2ME 与塞班数据也已移动。\n\n需要重启应用使新的目录生效。")
+                .cancelable(false)
+                .positive(AppText.Import.RESTART_APP, new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            Intent intent = new Intent(SettingsActivity.this, MainActivity.class);
+                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                                    | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                            startActivity(intent);
+                        } catch (Throwable ignored) {
+                        }
+                        finishAffinity();
+                        android.os.Process.killProcess(android.os.Process.myPid());
+                    }
                 })
                 .show();
     }
@@ -636,6 +683,228 @@ public class SettingsActivity extends Activity {
         });
     }
 
+    // ------------------------------------------------------------------
+    // Symbian (EKA2L1)
+    // ------------------------------------------------------------------
+
+    private void buildSymbianSection() {
+        ui.addSection(content, AppText.Symbian.SECTION_SETTINGS);
+        LinearLayout card = ui.addCard(content);
+        symbianDeviceValue = ui.addRow(card, AppText.Symbian.DEVICE,
+                AppText.Symbian.DEVICE_HINT, "", new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        chooseSymbianDevice();
+                    }
+                });
+        symbianScaleValue = ui.addRow(card, AppText.GameMenu.DISPLAY_SETTINGS,
+                AppText.Symbian.SCALE_HINT,
+                SymbianSettings.scaleTypeName(SymbianSettings.getScaleType(this)),
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        chooseSymbianScale();
+                    }
+                });
+        symbianRatioValue = ui.addRow(card, AppText.Symbian.SCALE_RATIO,
+                AppText.Symbian.RATIO_HINT,
+                SymbianSettings.getScaleRatio(this) + "%",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        chooseSymbianRatio();
+                    }
+                });
+        symbianOrientationValue = ui.addRow(card, AppText.Config.SCREEN_ORIENTATION,
+                AppText.Symbian.ORIENTATION_HINT,
+                AppSettings.orientationName(SymbianSettings.getOrientation(this)),
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        chooseSymbianOrientation();
+                    }
+                });
+        symbianKeypadValue = ui.addRow(card, AppText.KEYPAD_SETTINGS,
+                AppText.Symbian.KEYPAD_HINT, KeypadView.modeLabel(this),
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        chooseSymbianKeypad();
+                    }
+                });
+        symbianVibrateSwitch = ui.addSwitchRow(card, AppText.Symbian.VIBRATION,
+                "", SymbianSettings.isVibration(this),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                        SymbianSettings.setVibration(SettingsActivity.this, isChecked);
+                    }
+                });
+        symbianTouchSwitch = ui.addSwitchRow(card, AppText.Symbian.TOUCH_INPUT,
+                AppText.Symbian.TOUCH_INPUT_HINT, SymbianSettings.isTouchInput(this),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                        SymbianSettings.setTouchInput(SettingsActivity.this, isChecked);
+                    }
+                });
+        symbianBuiltinSwitch = ui.addSwitchRow(card, AppText.Symbian.SHOW_BUILTIN,
+                AppText.Symbian.SHOW_BUILTIN_HINT, SymbianSettings.isShowBuiltinApps(this),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                        applySymbianBuiltin(isChecked);
+                    }
+                });
+        ui.addRow(card, AppText.Symbian.RESET, "", "",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        SymbianSettings.reset(SettingsActivity.this);
+                        refreshValues();
+                        Toast.makeText(SettingsActivity.this, AppText.Symbian.RESET_DONE,
+                                Toast.LENGTH_SHORT).show();
+                    }
+                });
+        ui.addNote(content, AppText.Symbian.SETTINGS_NOTE);
+    }
+
+    private void chooseSymbianDevice() {
+        final ProgressDialog dialog = ProgressDialog.show(this, null,
+                AppText.Symbian.SHOW_BUILTIN_LOADING, true, false);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String[] devices = SymbianManager.deviceNames(SettingsActivity.this);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing()) {
+                            return;
+                        }
+                        dialog.dismiss();
+                        if (devices.length == 0) {
+                            Toast.makeText(SettingsActivity.this,
+                                    AppText.Symbian.DEVICE_NONE, Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        final int current = SymbianSettings.getDeviceIndex(SettingsActivity.this);
+                        String[] items = new String[devices.length];
+                        for (int i = 0; i < devices.length; i++) {
+                            items[i] = devices[i] + (i == current ? "  ✓" : "");
+                        }
+                        new AlertDialog.Builder(SettingsActivity.this)
+                                .setTitle(AppText.Symbian.DEVICE)
+                                .setItems(items, (d, which) -> {
+                                    SymbianSettings.setDeviceIndex(SettingsActivity.this, which);
+                                    if (symbianDeviceValue != null) {
+                                        symbianDeviceValue.setText(devices[which]);
+                                    }
+                                    Toast.makeText(SettingsActivity.this,
+                                            AppText.Symbian.DEVICE_HINT, Toast.LENGTH_SHORT).show();
+                                })
+                                .setNegativeButton(AppText.CANCEL, null)
+                                .show();
+                    }
+                });
+            }
+        }, "mrpbox-symbian-devices").start();
+    }
+
+    private void chooseSymbianScale() {
+        String[] items = new String[]{
+                SymbianSettings.scaleTypeName(SymbianSettings.SCALE_FILL),
+                SymbianSettings.scaleTypeName(SymbianSettings.SCALE_FIT),
+                SymbianSettings.scaleTypeName(SymbianSettings.SCALE_NONE)
+        };
+        new AlertDialog.Builder(this)
+                .setTitle(AppText.GameMenu.DISPLAY_SETTINGS)
+                .setItems(items, (dialog, which) -> {
+                    SymbianSettings.setScaleType(this, which);
+                    if (symbianScaleValue != null) {
+                        symbianScaleValue.setText(SymbianSettings.scaleTypeName(which));
+                    }
+                })
+                .setNegativeButton(AppText.CANCEL, null)
+                .show();
+    }
+
+    private void chooseSymbianRatio() {
+        SliderDialog.show(this, AppText.Symbian.SCALE_RATIO, 50, 200, 5,
+                SymbianSettings.getScaleRatio(this), "%", false, null,
+                new SliderDialog.Listener() {
+                    @Override
+                    public void onValue(int value) {
+                        SymbianSettings.setScaleRatio(SettingsActivity.this, value);
+                        if (symbianRatioValue != null) {
+                            symbianRatioValue.setText(value + "%");
+                        }
+                    }
+                });
+    }
+
+    private void chooseSymbianOrientation() {
+        String[] items = new String[]{
+                AppText.Options.PORTRAIT,
+                AppText.Options.LANDSCAPE,
+                AppText.Options.AUTO_ROTATE
+        };
+        new AlertDialog.Builder(this)
+                .setTitle(AppText.Config.SCREEN_ORIENTATION)
+                .setItems(items, (dialog, which) -> {
+                    SymbianSettings.setOrientation(this, which);
+                    if (symbianOrientationValue != null) {
+                        symbianOrientationValue.setText(AppSettings.orientationName(which));
+                    }
+                })
+                .setNegativeButton(AppText.CANCEL, null)
+                .show();
+    }
+
+    private void chooseSymbianKeypad() {
+        final int[] modes = new int[]{
+                KeypadView.MODE_HIDDEN, KeypadView.MODE_FULL, KeypadView.MODE_SIMPLE,
+                KeypadView.MODE_T9, KeypadView.MODE_CUSTOM, KeypadView.MODE_FULL_SWAPPED
+        };
+        String[] items = new String[modes.length];
+        for (int i = 0; i < modes.length; i++) {
+            items[i] = KeypadView.modeLabel(this, modes[i]);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(AppText.Keypad.CHOOSE_LAYOUT_TITLE)
+                .setItems(items, (dialog, which) -> {
+                    KeypadView.setSavedMode(this, modes[which]);
+                    if (symbianKeypadValue != null) {
+                        symbianKeypadValue.setText(KeypadView.modeLabel(this, modes[which]));
+                    }
+                })
+                .setNegativeButton(AppText.CANCEL, null)
+                .show();
+    }
+
+    private void applySymbianBuiltin(final boolean value) {
+        SymbianSettings.setShowBuiltinApps(this, value);
+        final ProgressDialog dialog = ProgressDialog.show(this, null,
+                AppText.Symbian.SHOW_BUILTIN_LOADING, true, false);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                SymbianManager.syncInstalledApps(SettingsActivity.this);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing()) {
+                            return;
+                        }
+                        dialog.dismiss();
+                        Toast.makeText(SettingsActivity.this,
+                                AppText.Symbian.SHOW_BUILTIN_DONE, Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+        }, "mrpbox-symbian-builtin").start();
+    }
+
     private void buildKeypadSection() {
         ui.addSection(content, AppText.Settings.KEYPAD_GENERAL);
         LinearLayout card = ui.addCard(content);
@@ -931,7 +1200,7 @@ public class SettingsActivity extends Activity {
     }
 
     private void showAbout() {
-        String version = "1.0.1";
+        String version = "1.1.0";
         try {
             PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
             version = info.versionName;
@@ -993,6 +1262,37 @@ public class SettingsActivity extends Activity {
         }
         if (customScaleValue != null) {
             customScaleValue.setText(KeypadView.getSavedCustomScale(this) + "%");
+        }
+        if (symbianScaleValue != null) {
+            symbianScaleValue.setText(SymbianSettings.scaleTypeName(
+                    SymbianSettings.getScaleType(this)));
+        }
+        if (symbianRatioValue != null) {
+            symbianRatioValue.setText(SymbianSettings.getScaleRatio(this) + "%");
+        }
+        if (symbianOrientationValue != null) {
+            symbianOrientationValue.setText(AppSettings.orientationName(
+                    SymbianSettings.getOrientation(this)));
+        }
+        if (symbianKeypadValue != null) {
+            symbianKeypadValue.setText(KeypadView.modeLabel(this));
+        }
+        if (symbianDeviceValue != null && symbianDeviceValue.getText().length() == 0) {
+            int index = SymbianSettings.getDeviceIndex(this);
+            symbianDeviceValue.setText(index == 0 ? "5320" : AppText.Symbian.DEVICE + " "
+                    + (index + 1));
+        }
+        if (symbianVibrateSwitch != null
+                && symbianVibrateSwitch.isChecked() != SymbianSettings.isVibration(this)) {
+            symbianVibrateSwitch.setChecked(SymbianSettings.isVibration(this));
+        }
+        if (symbianTouchSwitch != null
+                && symbianTouchSwitch.isChecked() != SymbianSettings.isTouchInput(this)) {
+            symbianTouchSwitch.setChecked(SymbianSettings.isTouchInput(this));
+        }
+        if (symbianBuiltinSwitch != null
+                && symbianBuiltinSwitch.isChecked() != SymbianSettings.isShowBuiltinApps(this)) {
+            symbianBuiltinSwitch.setChecked(SymbianSettings.isShowBuiltinApps(this));
         }
         if (smoothSwitch != null && smoothSwitch.isChecked() != AppSettings.isSmoothScaling(this)) {
             smoothSwitch.setChecked(AppSettings.isSmoothScaling(this));

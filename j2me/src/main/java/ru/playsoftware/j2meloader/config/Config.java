@@ -97,6 +97,13 @@ public class Config {
 		return emulatorDir;
 	}
 
+	/** Lets the host app move the J2ME data directory with the MRP data root. */
+	public static void setEmulatorDir(String path) {
+		if (path != null && path.length() > 0) {
+			initDirs(path);
+		}
+	}
+
 	public static String getDataDir() {
 		return dataDir;
 	}

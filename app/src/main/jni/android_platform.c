@@ -1,7 +1,7 @@
 #include <jni.h>
 
 #include <android/bitmap.h>
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
 #include <android/log.h>
 #endif
 #include <dirent.h>
@@ -508,7 +508,7 @@ int32_t timerStart(uint16_t t) {
     g_timerBaseInterval = (t == 0) ? 1 : t;
     g_timerInterval = scaledTimerInterval(g_timerBaseInterval);
     g_nextTimer = nowMs() + g_timerInterval;
-#if !defined(NDEBUG) && defined(__ANDROID__)
+#if defined(MRPBOX_DIAGNOSTICS) && defined(__ANDROID__)
     {
         static int timerLogs = 0;
         if (timerLogs < 40) {
@@ -955,6 +955,16 @@ Java_com_mrpbox_emulator_EmulatorActivity_nativeCopyFrame(JNIEnv *env, jclass cl
     uint16_t *snapshot = g_frame;
     g_frame = g_frameFront;
     g_frameFront = snapshot;
+    /*
+     * The game may only redraw a dirty rectangle (some titles update just the
+     * bottom half of the screen each frame).  The two native buffers must
+     * therefore start from the same content after a flip; otherwise the
+     * untouched rows alternate between the old and new buffer and the screen
+     * flickers between two half-updated images.  Re-sync the new back buffer
+     * from the snapshot before releasing the lock.
+     */
+    memcpy(g_frame, snapshot,
+           (size_t) g_frameWidth * g_frameHeight * sizeof(uint16_t));
     g_lastCopiedSeq = g_frameSeq;
     int snapshotWidth = g_frameWidth;
     int snapshotHeight = g_frameHeight;

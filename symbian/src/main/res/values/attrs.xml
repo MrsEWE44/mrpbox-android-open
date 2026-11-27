@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <attr name="spinnerColor" format="color" />
+    <attr name="eka_textColorPrimary" format="color" />
+    <attr name="eka_textColorSecondary" format="color" />
+    <attr name="eka_bg_config_card" format="reference" />
+    <attr name="eka_bg_button" format="reference" />
+</resources>

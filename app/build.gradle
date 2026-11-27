@@ -13,7 +13,7 @@ android {
             minorApiLevel = 1
         }
     }
-    ndkVersion '29.0.14033849'
+    ndkVersion NDK_VERSION
 
     signingConfigs {
         if (keystorePropertiesFile.exists()) {
@@ -32,8 +32,8 @@ android {
         targetSdk {
             version = release(37)
         }
-        versionCode 2
-        versionName "1.0.1"
+        versionCode 8
+        versionName "1.0.5"
         multiDexEnabled true
 
         ndk {
@@ -76,7 +76,21 @@ android {
 
     packaging {
         jniLibs {
-            useLegacyPackaging false
+            // Compress the native libraries inside the APK and let the
+            // installer unpack them: the Symbian core alone is ~30MB per ABI,
+            // so storing them uncompressed makes the universal APK huge.
+            useLegacyPackaging true
+        }
+    }
+
+    splits {
+        abi {
+            enable true
+            reset()
+            include 'arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86'
+            // Also emit a single APK with every ABI for people who sideload
+            // without knowing their device architecture.
+            universalApk true
         }
     }
 
@@ -92,9 +106,21 @@ androidComponents {
     onVariants(selector().all()) { variant ->
         variant.outputs.forEach { output ->
             if (output.hasProperty('outputFileName')) {
-                output.outputFileName.set(
-                        "mrpBox_${output.versionName.get()}_${variant.buildType}.apk"
-                )
+                def outputRef = output
+                def buildType = variant.buildType
+                // The ABI filter list is only complete once the task runs, so
+                // resolve the file name lazily; otherwise every split APK would
+                // get the same name and overwrite the others.
+                output.outputFileName.set(project.providers.provider {
+                    def abi = null
+                    for (filter in outputRef.filters) {
+                        if (filter.filterType.name() == 'ABI') {
+                            abi = filter.identifier
+                        }
+                    }
+                    def suffix = abi ? "_${abi}" : "_universal"
+                    "mrpBox_${outputRef.versionName.get()}_${buildType}${suffix}.apk"
+                })
             }
         }
     }
@@ -102,12 +128,12 @@ androidComponents {
 
 dependencies {
     implementation project(':j2me')
+    implementation project(':symbian')
     implementation 'androidx.appcompat:appcompat:1.8.0'
+    implementation 'androidx.documentfile:documentfile:1.0.1'
     implementation 'androidx.lifecycle:lifecycle-viewmodel:2.6.2'
     // Streaming ZIP support that works on Android 5.1 (API 22).  The JDK's
     // ZipInputStream(InputStream, Charset) constructor is only available from
     // API 24, so backup/restore uses Commons Compress instead.
     implementation 'org.apache.commons:commons-compress:1.14'
-    // Optional compressor backend used by Commons Compress for LZMA/XZ data.
-    implementation 'org.tukaani:xz:1.9'
 }

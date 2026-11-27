@@ -33,6 +33,10 @@ public final class MrpInfo {
     public boolean fromHistory = false;
     /** True for a J2ME/JAR app stored under files/jar. */
     public boolean j2me = false;
+    /** True for a Symbian S60 app installed through the bundled EKA2L1 core. */
+    public boolean symbian = false;
+    /** EKA2L1 application UID (only meaningful when {@link #symbian} is set). */
+    public long symbianUid = 0L;
     /** Absolute path to a real icon image, or empty when only a letter icon exists. */
     public String iconPath;
 
@@ -111,6 +115,9 @@ public final class MrpInfo {
             info.available = other.available;
             info.fromHistory = other.fromHistory;
             info.j2me = other.j2me;
+            info.symbian = other.symbian;
+            info.symbianUid = other.symbianUid;
+            info.iconPath = other.iconPath;
         }
         return info;
     }

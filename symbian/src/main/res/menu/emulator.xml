@@ -1,0 +1,14 @@
+<menu xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/action_exit"
+        android:title="@string/eka_exit" />
+    <item
+        android:id="@+id/action_save_log"
+        android:title="@string/eka_save_log" />
+    <item
+        android:id="@+id/action_screenshot"
+        android:icon="@drawable/ic_action_screenshot"
+        android:title="@string/eka_take_screenshot"
+        app:showAsAction="always" />
+</menu>

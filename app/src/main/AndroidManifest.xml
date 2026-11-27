@@ -33,6 +33,18 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/vnd.symbian.install" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:host="*" android:pathPattern=".*\\.sis" android:scheme="file" />
+                <data android:host="*" android:pathPattern=".*\\.sisx" android:scheme="file" />
+            </intent-filter>
         </activity>
 
         <activity
@@ -79,6 +91,12 @@
             android:exported="false"
             android:process=":midlet"
             android:theme="@style/AppTheme.NoActionBar" />
+
+        <activity
+            android:name=".SymbianGameActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode"
+            android:exported="false"
+            android:theme="@style/EmulatorTheme" />
 
         <activity
             android:name=".EmulatorActivity"

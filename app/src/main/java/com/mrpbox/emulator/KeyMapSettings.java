@@ -284,7 +284,9 @@ public final class KeyMapSettings {
             case ACTION_RIGHT:
                 return Canvas.KEY_RIGHT;
             case ACTION_OK:
-                return Canvas.KEY_NUM5;
+                // The confirm/select key is the J2ME FIRE action (J2ME Loader's
+                // "F" key), not the numeric key 5.
+                return Canvas.KEY_FIRE;
             case ACTION_SOFT_LEFT:
                 return Canvas.KEY_SOFT_LEFT;
             case ACTION_SOFT_RIGHT:

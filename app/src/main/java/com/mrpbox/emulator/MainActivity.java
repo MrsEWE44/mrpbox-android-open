@@ -8,6 +8,7 @@ import android.app.AlertDialog;
 import android.app.ProgressDialog;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
@@ -43,6 +44,7 @@ import android.widget.Toast;
 import ru.playsoftware.j2meloader.applist.AppListModel;
 import ru.playsoftware.j2meloader.appsdb.AppRepository;
 import ru.woesss.j2me.installer.JarImportBridge;
+import ru.woesss.j2me.jar.Descriptor;
 
 import java.io.File;
 import java.io.ByteArrayOutputStream;
@@ -56,9 +58,6 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.jar.Attributes;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
 import java.util.Date;
 import java.util.Enumeration;
 import java.util.HashMap;
@@ -76,6 +75,10 @@ public class MainActivity extends AppCompatActivity {
     public static final String ACTION_BACKUP = "com.mrpbox.emulator.action.BACKUP";
     public static final String ACTION_RESTORE = "com.mrpbox.emulator.action.RESTORE";
     public static final String ACTION_RUN_MRP = "com.mrpbox.emulator.action.RUN_MRP";
+    public static final String ACTION_IMPORT_SIS = "com.mrpbox.emulator.action.IMPORT_SIS";
+    public static final String ACTION_RUN_SYMBIAN = "com.mrpbox.emulator.action.RUN_SYMBIAN";
+    public static final String EXTRA_SYMBIAN_UID = "com.mrpbox.emulator.EXTRA_SYMBIAN_UID";
+    public static final String EXTRA_SYMBIAN_NAME = "com.mrpbox.emulator.EXTRA_SYMBIAN_NAME";
     public static final String EXTRA_RUN_PATH = "com.mrpbox.emulator.EXTRA_RUN_PATH";
 
     private static final int REQ_IMPORT_FILES = 100;
@@ -88,6 +91,8 @@ public class MainActivity extends AppCompatActivity {
     private static final int REQ_DIRECT_FILE = 107;
     private static final int REQ_IMPORT_JAR_FILES = 108;
     private static final int REQ_DATA_ROOT_PERMISSION = 109;
+    private static final int REQ_IMPORT_SIS_FILES = 110;
+    private static final int REQ_FIRMWARE_TREE = 111;
     private boolean pendingFileManager;
 
     private int BG;
@@ -129,6 +134,9 @@ public class MainActivity extends AppCompatActivity {
     private boolean firstResume = true;
     private ProgressDialog progress;
     private String lastMessage;
+    /** SIS/SISX files waiting for the Symbian firmware to be installed. */
+    private final List<File> pendingSisFiles = new ArrayList<File>();
+    private final List<String> pendingSisNames = new ArrayList<String>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -137,6 +145,7 @@ public class MainActivity extends AppCompatActivity {
         AssetInstaller.install(this);
         ru.playsoftware.j2meloader.config.Config.setGameActivityClass(
                 J2meGameActivity.class.getName());
+        DataRoots.apply(this);
         setupBars();
         buildUi();
         currentTab = AppSettings.getLastTab(this);
@@ -144,7 +153,35 @@ public class MainActivity extends AppCompatActivity {
         handleIntentAction();
         ensureDataRootAccess();
         refreshLibrary();
+        resumePendingSis();
+        syncSymbianIfNeeded();
+        pruneSymbianIfInitialized();
         requestLegacyStoragePermission();
+    }
+
+    /**
+     * Drops Symbian library entries whose package was uninstalled by a guest
+     * program while the core was running.  Does nothing until the native core
+     * has been started, so plain MRP / J2ME users never pay for it.
+     */
+    private void pruneSymbianIfInitialized() {
+        if (!SymbianManager.isInitialized()) {
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                SymbianManager.pruneUninstalledApps(MainActivity.this);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!isFinishing()) {
+                            refreshLibrary();
+                        }
+                    }
+                });
+            }
+        }, "mrpbox-symbian-prune").start();
     }
 
     @Override
@@ -157,7 +194,11 @@ public class MainActivity extends AppCompatActivity {
         if (firstResume) {
             firstResume = false;
         } else {
-            refreshLibrary();
+            if (SymbianManager.isInitialized()) {
+                pruneSymbianIfInitialized();
+            } else {
+                refreshLibrary();
+            }
         }
     }
 
@@ -872,6 +913,12 @@ public class MainActivity extends AppCompatActivity {
                     byPath.put(info.path, info);
                 }
                 addJarApps(parsed, byPath);
+                for (MrpInfo symbian : SymbianStore.load(MainActivity.this)) {
+                    if (!byPath.containsKey(symbian.path)) {
+                        parsed.add(symbian);
+                        byPath.put(symbian.path, symbian);
+                    }
+                }
 
                 final List<MrpInfo> history = HistoryStore.load(MainActivity.this);
                 for (java.util.Iterator<MrpInfo> iterator = history.iterator();
@@ -1046,6 +1093,9 @@ public class MainActivity extends AppCompatActivity {
         if (path == null) {
             return false;
         }
+        if (SymbianStore.isSymbianPath(path)) {
+            return true;
+        }
         if (isJarPath(path)) {
             return true;
         }
@@ -1073,19 +1123,101 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Starts an installed S60 app.  Booting the Symbian core and checking the
+     * firmware can take a few seconds, so it happens off the UI thread.
+     */
+    private void launchSymbianApp(final MrpInfo info) {
+        final long uid = info.symbianUid != 0L
+                ? info.symbianUid : SymbianStore.uidFromPath(info.path);
+        if (uid == 0L) {
+            Toast.makeText(this, AppText.Symbian.INVALID_APP, Toast.LENGTH_LONG).show();
+            return;
+        }
+        final ProgressDialog dialog = ProgressDialog.show(this, null,
+                AppText.Symbian.STARTING, true, false);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                if (!SymbianManager.isSupported()) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (isFinishing()) {
+                                return;
+                            }
+                            dialog.dismiss();
+                            showSymbianError(AppText.Symbian.UNSUPPORTED_CPU);
+                        }
+                    });
+                    return;
+                }
+                final int status = SymbianManager.ensureDevice(MainActivity.this);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing()) {
+                            return;
+                        }
+                        dialog.dismiss();
+                        if (status == SymbianManager.DEVICE_FIRMWARE_INSTALLED) {
+                            restartForSymbian(AppText.Symbian.FIRMWARE_RESTART);
+                            return;
+                        }
+                        if (status != SymbianManager.DEVICE_READY) {
+                            if (status == SymbianManager.DEVICE_NO_FIRMWARE) {
+                                showFirmwareRequiredDialog();
+                            } else {
+                                showSymbianError(AppText.Symbian.ENGINE_FAILED
+                                        + SymbianManager.lastError());
+                            }
+                            return;
+                        }
+                        if (!SymbianManager.isKnownApp(MainActivity.this, uid)) {
+                            SymbianStore.remove(MainActivity.this, uid);
+                            showSymbianError(AppText.Symbian.APP_MISSING);
+                            refreshLibrary();
+                            return;
+                        }
+                        try {
+                            startActivity(SymbianManager.launchIntent(
+                                    MainActivity.this, uid, info.displayName()));
+                        } catch (Throwable t) {
+                            showSymbianError(AppText.Symbian.LAUNCH_FAILED + t.getMessage());
+                        }
+                    }
+                });
+            }
+        }, "mrpbox-symbian-launch").start();
+    }
+
     private static boolean isValidJar(File file) {
         try (ZipFile zip = new ZipFile(file)) {
             ZipEntry entry = zip.getEntry("META-INF/MANIFEST.MF");
             if (entry == null) {
                 return false;
             }
-            java.util.jar.Manifest manifest = new java.util.jar.Manifest(zip.getInputStream(entry));
-            Attributes attrs = manifest.getMainAttributes();
-            String name = attrs.getValue("MIDlet-Name");
-            String midlet = attrs.getValue("MIDlet-1");
-            return name != null && name.trim().length() > 0
-                    && midlet != null && midlet.trim().length() > 0;
-        } catch (Exception e) {
+            // java.util.jar.Manifest rejects manifests that start with a UTF-8
+            // byte order mark ("invalid header field name").  Several repacked
+            // J2ME games ship such a manifest, so parse the text through the
+            // same tolerant Descriptor implementation used by the installer.
+            String text;
+            try (InputStream in = zip.getInputStream(entry)) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                int read;
+                while ((read = in.read(buffer)) > 0) {
+                    out.write(buffer, 0, read);
+                }
+                text = out.toString("UTF-8");
+            }
+            Descriptor descriptor = new Descriptor(text, false);
+            if (descriptor.getName() == null || descriptor.getName().trim().length() == 0) {
+                return false;
+            }
+            String midlet = descriptor.getAttrs().get("MIDlet-1");
+            return midlet != null && midlet.trim().length() > 0;
+        } catch (Throwable e) {
             return false;
         }
     }
@@ -1282,7 +1414,16 @@ public class MainActivity extends AppCompatActivity {
 
             GradientDrawable badgeBg = new GradientDrawable();
             badgeBg.setCornerRadius(dp(4));
-            if (info.j2me) {
+            if (info.symbian) {
+                holder.badge.setText("S60");
+                if (palette.dark) {
+                    holder.badge.setTextColor(0xFF9BE7C4);
+                    badgeBg.setColor(0xFF173F35);
+                } else {
+                    holder.badge.setTextColor(0xFF047857);
+                    badgeBg.setColor(0xFFE7F7EF);
+                }
+            } else if (info.j2me) {
                 holder.badge.setText("JAVA");
                 if (palette.dark) {
                     holder.badge.setTextColor(0xFF9CC3FF);
@@ -1323,7 +1464,8 @@ public class MainActivity extends AppCompatActivity {
                 if (meta.length() > 0) {
                     meta.append(" · ");
                 }
-                meta.append(formatSize(info.size));
+                meta.append(info.symbian && info.size <= 0
+                        ? AppText.Symbian.INSTALLED : formatSize(info.size));
             } else {
                 meta.append(AppText.Glue.MRP_PARSE_FAILED_PREFIX).append(formatSize(info.size));
             }
@@ -1344,7 +1486,10 @@ public class MainActivity extends AppCompatActivity {
                 holder.extra.setText(extra.toString());
             } else {
                 holder.extra.setText(info.fileName + " · "
-                        + sourceLabel(new File(info.path)) + " · " + configSummary(info));
+                        + (info.symbian
+                        ? AppText.Symbian.RUNTIME
+                        : sourceLabel(new File(info.path))) + " · "
+                        + (info.symbian ? AppText.Symbian.TYPE : configSummary(info)));
             }
 
             holder.icon.setImageBitmap(GameIconStore.loadIcon(
@@ -1453,7 +1598,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void showImportChooser() {
         String[] items = {AppText.IMPORT_MRP, AppText.IMPORT_JAR,
-                AppText.Import.FOLDER_RECURSIVE};
+                AppText.Symbian.IMPORT_SIS, AppText.Import.FOLDER_RECURSIVE};
         new AlertDialog.Builder(this)
                 .setTitle(AppText.IMPORT_GAME)
                 .setItems(items, (dialog, which) -> {
@@ -1461,6 +1606,8 @@ public class MainActivity extends AppCompatActivity {
                         importMrpFiles();
                     } else if (which == 1) {
                         importJarFiles();
+                    } else if (which == 2) {
+                        importSisFiles();
                     } else {
                         importGameFolder();
                     }
@@ -1472,7 +1619,9 @@ public class MainActivity extends AppCompatActivity {
     private void showItemActions(final MrpInfo info, final boolean fromHistory) {
         final List<String> items = new ArrayList<String>();
         items.add(AppText.RUN);
-        items.add(AppText.GAME_PARAMS);
+        if (!info.symbian) {
+            items.add(AppText.GAME_PARAMS);
+        }
         items.add(AppText.Options.VIEW_DETAILS);
         if (fromHistory) {
             items.add(AppText.Options.REMOVE_FROM_HISTORY);
@@ -1502,6 +1651,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showDetails(MrpInfo info) {
+        if (info.symbian) {
+            showSymbianDetails(info);
+            return;
+        }
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(6), dp(20), dp(4));
@@ -1575,8 +1728,59 @@ public class MainActivity extends AppCompatActivity {
                 .show();
     }
 
-    private void addDetailRow(LinearLayout parent, String label, String value) {
-        LinearLayout row = new LinearLayout(this);
+    private void showSymbianDetails(final MrpInfo info) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(6), dp(20), dp(4));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView icon = new ImageView(this);
+        icon.setImageBitmap(GameIconStore.loadIcon(this, info, dp(56)));
+        head.addView(icon, new LinearLayout.LayoutParams(dp(56), dp(56)));
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        TextView name = new TextView(this);
+        name.setText(info.displayName());
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        name.setTextColor(TEXT);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        titles.addView(name);
+        TextView file = new TextView(this);
+        file.setText(AppText.Symbian.TYPE);
+        file.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        file.setTextColor(SUB);
+        titles.addView(file);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        titleLp.setMargins(dp(12), 0, 0, 0);
+        head.addView(titles, titleLp);
+        box.addView(head, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        long uid = info.symbianUid != 0L ? info.symbianUid : SymbianStore.uidFromPath(info.path);
+        addDetailRow(box, AppText.Main.GAME_NAME, info.displayName());
+        addDetailRow(box, AppText.Files.FILE_NAME, info.fileName);
+        addDetailRow(box, AppText.Main.VERSION, AppText.Symbian.TYPE);
+        addDetailRow(box, "UID", String.format(Locale.US, "0x%08X", uid));
+        addDetailRow(box, AppText.Main.FILE_SIZE, info.size > 0 ? formatSize(info.size) : AppText.UNKNOWN);
+        addDetailRow(box, AppText.Main.MODIFIED_TIME, info.modified > 0
+                ? formatDateTime(info.modified) : AppText.UNKNOWN);
+        addDetailRow(box, AppText.Symbian.RUNTIME, "EKA2L1 (5320)");
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+
+        new AlertDialog.Builder(this)
+                .setTitle(AppText.Main.GAME_DETAILS)
+                .setView(scroll)
+                .setPositiveButton(AppText.RUN, (dialog, which) -> launchFromEntry(info))
+                .setNegativeButton(AppText.CLOSE, null)
+                .show();
+    }
+
+    private void addDetailRow(LinearLayout parent, String label, String value) {        LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setPadding(0, dp(5), 0, dp(5));
         TextView labelView = new TextView(this);
@@ -1617,13 +1821,55 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void confirmDelete(final MrpInfo info) {
+        if (info.symbian) {
+            new AlertDialog.Builder(this)
+                    .setTitle(AppText.Symbian.UNINSTALL_TITLE)
+                    .setMessage(AppText.Glue.CONFIRM_DELETE_PREFIX + info.displayName()
+                            + "” 吗？\n" + AppText.Symbian.UNINSTALL_MESSAGE)
+                    .setPositiveButton(AppText.DELETE, (dialog, which) -> {
+                        final long uid = info.symbianUid != 0L
+                                ? info.symbianUid : SymbianStore.uidFromPath(info.path);
+                        new Thread(new Runnable() {
+                            @Override
+                            public void run() {
+                                final boolean removed = SymbianManager.uninstall(
+                                        MainActivity.this, uid);
+                                SymbianStore.remove(MainActivity.this, uid);
+                                runOnUiThread(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        if (isFinishing()) {
+                                            return;
+                                        }
+                                        Toast.makeText(MainActivity.this,
+                                                removed ? AppText.Symbian.UNINSTALLED
+                                                        : AppText.Main.DELETE_FAILED,
+                                                Toast.LENGTH_SHORT).show();
+                                        refreshLibrary();
+                                    }
+                                });
+                            }
+                        }, "mrpbox-symbian-uninstall").start();
+                    })
+                    .setNegativeButton(AppText.CANCEL, null)
+                    .show();
+            return;
+        }
+        final boolean jarApp = info.j2me || isJarPath(info.path);
+        final String shownName = jarApp && !TextUtils.isEmpty(info.sourceName)
+                ? info.sourceName : info.fileName;
         new AlertDialog.Builder(this)
-                .setTitle(AppText.Main.DELETE_MRP)
-                .setMessage(AppText.Glue.CONFIRM_DELETE_PREFIX + info.fileName + "” 吗？\n"
+                .setTitle(jarApp ? AppText.Main.DELETE_GAME : AppText.Main.DELETE_MRP)
+                .setMessage(AppText.Glue.CONFIRM_DELETE_PREFIX + shownName + "” 吗？\n"
                         + AppText.Main.SAVES_KEPT)
                 .setPositiveButton(AppText.DELETE, (dialog, which) -> {
-                    File file = new File(info.path);
-                    if (file.delete()) {
+                    // A J2ME/JAR game is stored as an application directory,
+                    // so File.delete() always fails on it. Delete the whole
+                    // directory instead.
+                    boolean deleted = jarApp
+                            ? deleteJarApp(info)
+                            : new File(info.path).delete();
+                    if (deleted) {
                         HistoryStore.remove(this, info.path);
                         GameConfigStore.delete(this, info.path);
                         Toast.makeText(this, AppText.Files.DELETED, Toast.LENGTH_SHORT).show();
@@ -1634,6 +1880,31 @@ public class MainActivity extends AppCompatActivity {
                 })
                 .setNegativeButton(AppText.CANCEL, null)
                 .show();
+    }
+
+    /**
+     * Removes one converted JAR game. The application directory holds the
+     * converted dex, the res.jar and the extracted icon; the database row is
+     * removed as well so the entry cannot come back after a restart. Save data
+     * and per-game settings are kept, matching the delete confirmation text.
+     */
+    private boolean deleteJarApp(MrpInfo info) {
+        File appDir = new File(info.path);
+        String dirName = appDir.getName();
+        try {
+            ru.playsoftware.j2meloader.util.FileUtils.deleteDirectory(appDir);
+        } catch (Throwable ignored) {
+        }
+        if (appDir.exists()) {
+            return false;
+        }
+        try {
+            AppRepository repository = new ViewModelProvider(this)
+                    .get(AppListModel.class).getAppRepository();
+            repository.deleteByPath(dirName);
+        } catch (Throwable ignored) {
+        }
+        return true;
     }
 
     private void confirmExitApp() {
@@ -1672,6 +1943,10 @@ public class MainActivity extends AppCompatActivity {
      */
     private void launchFromEntry(MrpInfo info) {
         if (info == null || info.path == null || info.path.length() == 0) {
+            return;
+        }
+        if (info.symbian || SymbianStore.isSymbianPath(info.path)) {
+            launchSymbianApp(info);
             return;
         }
         if (info.j2me) {
@@ -2013,12 +2288,34 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         intent.setAction(null);
-        if (ACTION_IMPORT_FILES.equals(action)) {
+        if (Intent.ACTION_VIEW.equals(action)) {
+            importSisFromUri(intent.getData());
+        } else if (ACTION_IMPORT_FILES.equals(action)) {
             importMrpFiles();
         } else if (ACTION_IMPORT_JAR.equals(action)) {
             importJarFiles();
         } else if (ACTION_IMPORT_FOLDER.equals(action)) {
             importGameFolder();
+        } else if (ACTION_IMPORT_SIS.equals(action)) {
+            final String sisPath = intent.getStringExtra(EXTRA_RUN_PATH);
+            if (sisPath != null && sisPath.length() > 0) {
+                importSisFromPath(sisPath);
+            }
+        } else if (ACTION_RUN_SYMBIAN.equals(action)) {
+            final long uid = intent.getLongExtra(EXTRA_SYMBIAN_UID, 0L);
+            if (uid != 0L) {
+                MrpInfo info = new MrpInfo();
+                info.symbian = true;
+                info.symbianUid = uid;
+                info.valid = true;
+                info.available = true;
+                info.path = SymbianStore.pathFor(uid);
+                info.name = intent.getStringExtra(EXTRA_SYMBIAN_NAME);
+                if (info.name == null || info.name.length() == 0) {
+                    info.name = String.format(Locale.US, "0x%08X", uid);
+                }
+                launchSymbianApp(info);
+            }
         } else if (ACTION_DIRECT_RUN.equals(action)) {
             directRunFile();
         } else if (ACTION_BACKUP.equals(action)) {
@@ -2064,6 +2361,553 @@ public class MainActivity extends AppCompatActivity {
         intent.setType("*/*");
         intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         startActivityForResult(intent, REQ_IMPORT_JAR_FILES);
+    }
+
+    private void importSisFiles() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        startActivityForResult(intent, REQ_IMPORT_SIS_FILES);
+    }
+
+    /** Installs one or more .sis/.sisx packages through the EKA2L1 core. */
+    private void handleImportSis(final Intent data) {
+        final List<Uri> uris = new ArrayList<Uri>();
+        if (data.getClipData() != null) {
+            for (int i = 0; i < data.getClipData().getItemCount(); i++) {
+                uris.add(data.getClipData().getItemAt(i).getUri());
+            }
+        } else if (data.getData() != null) {
+            uris.add(data.getData());
+        }
+        if (uris.isEmpty()) {
+            return;
+        }
+
+        final ProgressDialog dialog = ProgressDialog.show(this, null,
+                AppText.Symbian.INSTALLING, true, false);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final List<String> failed = new ArrayList<String>();
+                final List<File> packages = new ArrayList<File>();
+                final List<String> names = new ArrayList<String>();
+                File tmpDir = new File(getCacheDir(), "sis");
+                if (!tmpDir.exists()) {
+                    tmpDir.mkdirs();
+                }
+                int index = 0;
+                for (Uri uri : uris) {
+                    index++;
+                    String name = queryDisplayName(uri);
+                    if (TextUtils.isEmpty(name)) {
+                        name = "symbian_" + index + ".sis";
+                    }
+                    String lower = name.toLowerCase(Locale.ROOT);
+                    if (!lower.endsWith(".sis") && !lower.endsWith(".sisx")) {
+                        failed.add(name + AppText.Symbian.NOT_SIS);
+                        continue;
+                    }
+                    try {
+                        File tmp = new File(tmpDir, "import_" + index + "_" + sanitizeName(name));
+                        copyUri(uri, tmp);
+                        packages.add(tmp);
+                        names.add(name);
+                    } catch (Exception e) {
+                        failed.add(name + AppText.Glue.READ_FAILED_PREFIX + e.getMessage() + "）");
+                    }
+                }
+
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing()) {
+                            return;
+                        }
+                        dialog.dismiss();
+                        if (packages.isEmpty()) {
+                            showSymbianError(failed.isEmpty()
+                                    ? AppText.Symbian.NOT_SIS : failed.get(0));
+                            return;
+                        }
+                        startSisInstall(packages, names, failed);
+                    }
+                });
+            }
+        }, "mrpbox-sis-copy").start();
+    }
+
+    /**
+     * Installs already-copied SIS files.  When the 5320 firmware is missing the
+     * packages are remembered so they can be installed right after the user
+     * picks the firmware folder.
+     */
+    private void startSisInstall(final List<File> packages, final List<String> names,
+                                 final List<String> preFailed) {
+        final ProgressDialog dialog = ProgressDialog.show(this, null,
+                AppText.Symbian.INSTALLING, true, false);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                if (!SymbianManager.isSupported()) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (isFinishing()) {
+                                return;
+                            }
+                            dialog.dismiss();
+                            showSymbianError(AppText.Symbian.UNSUPPORTED_CPU);
+                        }
+                    });
+                    return;
+                }
+                final int status = SymbianManager.ensureDevice(MainActivity.this);
+                if (status == SymbianManager.DEVICE_FIRMWARE_INSTALLED) {
+                    persistPendingSis(packages, names);
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (isFinishing()) {
+                                return;
+                            }
+                            dialog.dismiss();
+                            restartForSymbian(AppText.Symbian.FIRMWARE_RESTART);
+                        }
+                    });
+                    return;
+                }
+                if (status != SymbianManager.DEVICE_READY) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (isFinishing()) {
+                                return;
+                            }
+                            dialog.dismiss();
+                            pendingSisFiles.clear();
+                            pendingSisFiles.addAll(packages);
+                            pendingSisNames.clear();
+                            pendingSisNames.addAll(names);
+                            if (status == SymbianManager.DEVICE_NO_FIRMWARE) {
+                                showFirmwareRequiredDialog();
+                            } else {
+                                showSymbianError(AppText.Symbian.ENGINE_FAILED
+                                        + SymbianManager.lastError());
+                            }
+                        }
+                    });
+                    return;
+                }
+
+                final List<String> failed = new ArrayList<String>(preFailed);
+                final int[] installedPackages = new int[1];
+                for (int i = 0; i < packages.size(); i++) {
+                    File file = packages.get(i);
+                    SymbianManager.InstallResult result =
+                            SymbianManager.installPackage(MainActivity.this, file);
+                    if (!result.ok) {
+                        failed.add(names.get(i) + AppText.Glue.READ_FAILED_PREFIX
+                                + result.error + "）");
+                    } else {
+                        installedPackages[0]++;
+                    }
+                    file.delete();
+                }
+
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing()) {
+                            return;
+                        }
+                        dialog.dismiss();
+                        if (installedPackages[0] > 0) {
+                            // EKA2L1 only re-reads the Symbian app registry at
+                            // startup, so the library is refreshed after a
+                            // restart (same behaviour as the upstream app).
+                            requestSymbianSync();
+                            restartForSymbian(AppText.Symbian.INSTALL_RESTART);
+                            return;
+                        }
+                        StringBuilder message = new StringBuilder();
+                        message.append(AppText.Symbian.INSTALL_RESULT).append("0 个");
+                        if (failed.isEmpty()) {
+                            message.append("\n").append(AppText.Symbian.NO_NEW_APP);
+                        } else {
+                            message.append("\n\n").append(AppText.Symbian.INSTALL_FAILED_LIST);
+                            for (String line : failed) {
+                                message.append("\n· ").append(line);
+                            }
+                        }
+                        new AppDialog.Builder(MainActivity.this)
+                                .title(AppText.Symbian.INSTALL_TITLE)
+                                .message(message.toString())
+                                .positive(AppText.OK, null)
+                                .show();
+                        refreshLibrary();
+                    }
+                });
+            }
+        }, "mrpbox-symbian-install").start();
+    }
+
+    private static final String SYMBIAN_STATE_PREFS = "symbian_state";
+    private static final String KEY_PENDING_SIS = "pending_sis";
+    private static final String KEY_PENDING_SYNC = "pending_sync";
+
+    /** Marks that the Symbian package list must be re-read after a restart. */
+    private void requestSymbianSync() {
+        getSharedPreferences(SYMBIAN_STATE_PREFS, MODE_PRIVATE).edit()
+                .putBoolean(KEY_PENDING_SYNC, true).apply();
+    }
+
+    /**
+     * Called on startup after an installation: imports every removable
+     * package that is not in the library cache yet.  Firmware built-in apps
+     * are not reported by EKA2L1, so only user-installed software is added.
+     */
+    private void syncSymbianIfNeeded() {
+        final SharedPreferences preferences =
+                getSharedPreferences(SYMBIAN_STATE_PREFS, MODE_PRIVATE);
+        if (!preferences.getBoolean(KEY_PENDING_SYNC, false)) {
+            return;
+        }
+        preferences.edit().remove(KEY_PENDING_SYNC).apply();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final int added = SymbianManager.syncInstalledApps(MainActivity.this);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing()) {
+                            return;
+                        }
+                        if (added > 0) {
+                            Toast.makeText(MainActivity.this,
+                                    AppText.Symbian.SYNC_ADDED + added + " 个塞班软件",
+                                    Toast.LENGTH_LONG).show();
+                        }
+                        refreshLibrary();
+                    }
+                });
+            }
+        }, "mrpbox-symbian-sync").start();
+    }
+
+    /** Remembers SIS files so they are installed right after the restart. */
+    private void persistPendingSis(List<File> packages, List<String> names) {
+        org.json.JSONArray array = new org.json.JSONArray();
+        for (int i = 0; i < packages.size(); i++) {
+            org.json.JSONObject entry = new org.json.JSONObject();
+            try {
+                entry.put("path", packages.get(i).getAbsolutePath());
+                entry.put("name", i < names.size() ? names.get(i) : packages.get(i).getName());
+                array.put(entry);
+            } catch (Exception ignored) {
+            }
+        }
+        getSharedPreferences(SYMBIAN_STATE_PREFS, MODE_PRIVATE).edit()
+                .putString(KEY_PENDING_SIS, array.toString()).apply();
+    }
+
+    /** Continues an import that was interrupted by the firmware restart. */
+    private void resumePendingSis() {
+        SharedPreferences preferences = getSharedPreferences(SYMBIAN_STATE_PREFS, MODE_PRIVATE);
+        String json = preferences.getString(KEY_PENDING_SIS, null);
+        if (json == null) {
+            return;
+        }
+        preferences.edit().remove(KEY_PENDING_SIS).apply();
+        final List<File> packages = new ArrayList<File>();
+        final List<String> names = new ArrayList<String>();
+        try {
+            org.json.JSONArray array = new org.json.JSONArray(json);
+            for (int i = 0; i < array.length(); i++) {
+                org.json.JSONObject entry = array.optJSONObject(i);
+                if (entry == null) {
+                    continue;
+                }
+                File file = new File(entry.optString("path", ""));
+                if (file.isFile()) {
+                    packages.add(file);
+                    names.add(entry.optString("name", file.getName()));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        if (!packages.isEmpty()) {
+            handler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (!isFinishing()) {
+                        startSisInstall(packages, names, new ArrayList<String>());
+                    }
+                }
+            }, 1200);
+        }
+    }
+
+    /**
+     * Restarts the app process so EKA2L1 can boot the freshly installed 5320
+     * device.  The native core reads the device list only during startup.
+     */
+    private void restartForSymbian(String message) {
+        new AlertDialog.Builder(this)
+                .setTitle(AppText.Symbian.TITLE)
+                .setMessage(message)
+                .setCancelable(false)
+                .setPositiveButton(AppText.Symbian.RESTART_NOW, (dialog, which) -> {
+                    Intent intent = new Intent(MainActivity.this, MainActivity.class);
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                            | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                    startActivity(intent);
+                    Runtime.getRuntime().exit(0);
+                })
+                .show();
+    }
+
+    /** Installs a SIS file opened from a file manager ("open with"). */    private void importSisFromUri(final Uri uri) {
+        if (uri == null) {
+            return;
+        }
+        String name = queryDisplayName(uri);
+        if (TextUtils.isEmpty(name) && "file".equals(uri.getScheme())) {
+            name = new File(uri.getPath()).getName();
+        }
+        if (TextUtils.isEmpty(name)) {
+            name = "package.sis";
+        }
+        String lower = name.toLowerCase(Locale.ROOT);
+        if (!lower.endsWith(".sis") && !lower.endsWith(".sisx")) {
+            showUnsupportedFile(name);
+            return;
+        }
+        final String displayName = name;
+        final ProgressDialog dialog = ProgressDialog.show(this, null,
+                AppText.Symbian.INSTALLING, true, false);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                File tmpDir = new File(getCacheDir(), "sis");
+                if (!tmpDir.exists()) {
+                    tmpDir.mkdirs();
+                }
+                final File tmp = new File(tmpDir,
+                        "import_" + System.currentTimeMillis() + "_" + sanitizeName(displayName));
+                String error = null;
+                try {
+                    copyUri(uri, tmp);
+                } catch (Exception e) {
+                    error = AppText.Import.READ_FILE_FAILED + e.getMessage();
+                    tmp.delete();
+                }
+                final String failure = error;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing()) {
+                            return;
+                        }
+                        dialog.dismiss();
+                        if (failure != null) {
+                            showSymbianError(failure);
+                            return;
+                        }
+                        List<File> packages = new ArrayList<File>();
+                        packages.add(tmp);
+                        List<String> names = new ArrayList<String>();
+                        names.add(displayName);
+                        startSisInstall(packages, names, new ArrayList<String>());
+                    }
+                });
+            }
+        }, "mrpbox-sis-open").start();
+    }
+
+    /** Installs a SIS file given by absolute path (used by automation/tests). */
+    private void importSisFromPath(final String path) {
+        final File source = new File(path);
+        if (!source.isFile()) {
+            showSymbianError("文件不存在：" + path);
+            return;
+        }
+        File tmpDir = new File(getCacheDir(), "sis");
+        if (!tmpDir.exists()) {
+            tmpDir.mkdirs();
+        }
+        final File tmp = new File(tmpDir,
+                "import_" + System.currentTimeMillis() + "_" + sanitizeName(source.getName()));
+        try {
+            copyFile(source, tmp);
+        } catch (Exception e) {
+            showSymbianError(AppText.Import.READ_FILE_FAILED + e.getMessage());
+            return;
+        }
+        List<File> packages = new ArrayList<File>();
+        packages.add(tmp);
+        List<String> names = new ArrayList<String>();
+        names.add(source.getName());
+        startSisInstall(packages, names, new ArrayList<String>());
+    }
+
+    private void showFirmwareRequiredDialog() {        new AlertDialog.Builder(this)
+                .setTitle(AppText.Symbian.FIRMWARE_TITLE)
+                .setMessage(AppText.Symbian.FIRMWARE_MESSAGE)
+                .setPositiveButton(AppText.Symbian.CHOOSE_FIRMWARE, (dialog, which) -> {
+                    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                    try {
+                        startActivityForResult(intent, REQ_FIRMWARE_TREE);
+                    } catch (Exception e) {
+                        showSymbianError(String.valueOf(e));
+                    }
+                })
+                .setNegativeButton(AppText.CANCEL, (dialog, which) -> {
+                    pendingSisFiles.clear();
+                    pendingSisNames.clear();
+                })
+                .show();
+    }
+
+    /** Copies a user-picked folder with 5320.ROM / 5320.RPKG and installs it. */
+    private void importFirmwareFromTree(final Uri tree) {
+        final ProgressDialog dialog = ProgressDialog.show(this, null,
+                AppText.Symbian.FIRMWARE_INSTALLING, true, false);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String error = null;
+                String warning = null;
+                try {
+                    androidx.documentfile.provider.DocumentFile root =
+                            androidx.documentfile.provider.DocumentFile.fromTreeUri(
+                                    MainActivity.this, tree);
+                    List<androidx.documentfile.provider.DocumentFile> docs =
+                            new ArrayList<androidx.documentfile.provider.DocumentFile>();
+                    collectDocuments(root, docs, 0);
+                    androidx.documentfile.provider.DocumentFile rom = null;
+                    androidx.documentfile.provider.DocumentFile rpkg = null;
+                    for (androidx.documentfile.provider.DocumentFile doc : docs) {
+                        String name = doc.getName();
+                        String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
+                        if (rom == null && lower.endsWith(".rom")) {
+                            rom = doc;
+                        } else if (rpkg == null && lower.endsWith(".rpkg")) {
+                            rpkg = doc;
+                        }
+                    }
+                    if (rom == null) {
+                        error = AppText.Symbian.FIRMWARE_NOT_FOUND;
+                    } else {
+                        File romFile = copyDocument(rom,
+                                SymbianManager.firmwareTarget(MainActivity.this, rom.getName()));
+                        File rpkgFile = rpkg == null ? null : copyDocument(rpkg,
+                                SymbianManager.firmwareTarget(MainActivity.this, rpkg.getName()));
+                        if (rpkg == null) {
+                            warning = AppText.Symbian.FIRMWARE_NO_RPKG;
+                        }
+                        SymbianManager.Firmware firmware = new SymbianManager.Firmware();
+                        firmware.rom = romFile;
+                        firmware.rpkg = rpkgFile;
+                        int result = SymbianManager.installFirmware(MainActivity.this, firmware);
+                        if (result != 0) {
+                            error = AppText.Symbian.ENGINE_FAILED + SymbianManager.lastError();
+                        }
+                    }
+                } catch (Throwable t) {
+                    error = String.valueOf(t);
+                }
+                final String failure = error;
+                final String note = warning;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing()) {
+                            return;
+                        }
+                        dialog.dismiss();
+                        if (failure != null) {
+                            showSymbianError(failure);
+                            return;
+                        }
+                        if (!SymbianManager.hasDevice(MainActivity.this)) {
+                            if (!pendingSisFiles.isEmpty()) {
+                                persistPendingSis(pendingSisFiles, pendingSisNames);
+                            }
+                            restartForSymbian(AppText.Symbian.FIRMWARE_RESTART);
+                            return;
+                        }
+                        Toast.makeText(MainActivity.this,
+                                note == null ? AppText.Symbian.FIRMWARE_READY : note,
+                                Toast.LENGTH_LONG).show();
+                        if (!pendingSisFiles.isEmpty()) {
+                            retryPendingSis();
+                        }
+                    }
+                });
+            }
+        }, "mrpbox-symbian-firmware").start();
+    }
+
+    private void retryPendingSis() {
+        List<File> packages = new ArrayList<File>(pendingSisFiles);
+        List<String> names = new ArrayList<String>(pendingSisNames);
+        pendingSisFiles.clear();
+        pendingSisNames.clear();
+        if (packages.isEmpty()) {
+            return;
+        }
+        startSisInstall(packages, names, new ArrayList<String>());
+    }
+
+    private void collectDocuments(androidx.documentfile.provider.DocumentFile dir,
+                                  List<androidx.documentfile.provider.DocumentFile> out,
+                                  int depth) {
+        if (dir == null || depth > 2) {
+            return;
+        }
+        androidx.documentfile.provider.DocumentFile[] children = dir.listFiles();
+        for (androidx.documentfile.provider.DocumentFile child : children) {
+            if (child.isDirectory()) {
+                collectDocuments(child, out, depth + 1);
+            } else {
+                out.add(child);
+            }
+        }
+    }
+
+    private File copyDocument(androidx.documentfile.provider.DocumentFile doc, File target) throws IOException {
+        InputStream in = null;
+        OutputStream out = null;
+        try {
+            in = getContentResolver().openInputStream(doc.getUri());
+            out = new FileOutputStream(target);
+            byte[] buffer = new byte[131072];
+            int read;
+            while ((read = in.read(buffer)) > 0) {
+                out.write(buffer, 0, read);
+            }
+        } finally {
+            if (in != null) {
+                try { in.close(); } catch (Exception ignored) { }
+            }
+            if (out != null) {
+                try { out.close(); } catch (Exception ignored) { }
+            }
+        }
+        return target;
+    }
+
+    private void showSymbianError(String message) {
+        new AppDialog.Builder(this)
+                .title(AppText.Symbian.TITLE)
+                .message(message == null ? AppText.Symbian.ENGINE_FAILED : message)
+                .positive(AppText.OK, null)
+                .show();
     }
 
     private void importGameFolder() {
@@ -2364,6 +3208,14 @@ public class MainActivity extends AppCompatActivity {
             handleImportFiles(data, false);
         } else if (requestCode == REQ_IMPORT_JAR_FILES) {
             handleImportFiles(data, true);
+        } else if (requestCode == REQ_IMPORT_SIS_FILES) {
+            handleImportSis(data);
+        } else if (requestCode == REQ_FIRMWARE_TREE) {
+            Uri tree = data.getData();
+            if (tree != null) {
+                persistReadPermission(data);
+                importFirmwareFromTree(tree);
+            }
         } else if (requestCode == REQ_IMPORT_TREE) {
             Uri tree = data.getData();
             if (tree != null) {
@@ -2409,6 +3261,9 @@ public class MainActivity extends AppCompatActivity {
         int mrpOk;
         int jarOk;
         int zipOk;
+        int sisOk;
+        final List<File> sisPackages = new ArrayList<File>();
+        final List<String> sisNames = new ArrayList<String>();
         final List<String> failed = new ArrayList<String>();
     }
 
@@ -2552,10 +3407,11 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showImportResult(ImportResult result) {
-        int success = result.mrpOk + result.jarOk;
+        int success = result.mrpOk + result.jarOk + result.sisOk;
         StringBuilder message = new StringBuilder();
         message.append("MRP：").append(result.mrpOk).append(" 个\n")
                 .append("JAR：").append(result.jarOk).append(" 个\n")
+                .append("塞班 SIS：").append(result.sisOk).append(" 个\n")
                 .append(AppText.Import.RESOURCE_PACK).append(result.zipOk).append(" 个\n")
                 .append(AppText.Import.FAILED).append(result.failed.size()).append(AppText.Glue.COUNT_SUFFIX);
         if (!result.failed.isEmpty()) {
@@ -2601,13 +3457,19 @@ public class MainActivity extends AppCompatActivity {
                     throw new IOException(AppText.Options.IMPORT_CACHE_FAILED);
                 }
                 copyTreeItems(tree, rootId, mrpDir, tmpDir, repository, 0, result);
-                return result.mrpOk + result.jarOk;
+                return result.mrpOk + result.jarOk + result.sisOk;
             }
         }, new TaskResult() {
             @Override
             public void onSuccess(int count) {
                 showImportResult(result);
                 refreshLibrary();
+                if (!result.sisPackages.isEmpty()) {
+                    // Installing SIS packages boots the Symbian core and may
+                    // restart the app, so it runs after the MRP/JAR summary.
+                    startSisInstall(result.sisPackages, result.sisNames,
+                            new ArrayList<String>());
+                }
             }
         });
     }
@@ -2643,7 +3505,8 @@ public class MainActivity extends AppCompatActivity {
                 }
                 String lower = name.toLowerCase(Locale.ROOT);
                 if (!lower.endsWith(".mrp") && !lower.endsWith(".jar")
-                        && !lower.endsWith(".zip")) {
+                        && !lower.endsWith(".zip")
+                        && !lower.endsWith(".sis") && !lower.endsWith(".sisx")) {
                     continue;
                 }
                 Uri fileUri = DocumentsContract.buildDocumentUriUsingTree(tree, docId);
@@ -2653,6 +3516,10 @@ public class MainActivity extends AppCompatActivity {
                     }
                 } else if (lower.endsWith(".zip")) {
                     if (importTreeZip(fileUri, name, mrpDir, tmpDir, result)) {
+                        copied++;
+                    }
+                } else if (lower.endsWith(".sis") || lower.endsWith(".sisx")) {
+                    if (importTreeSis(fileUri, name, tmpDir, result)) {
                         copied++;
                     }
                 } else {
@@ -2713,9 +3580,23 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private boolean importTreeJar(Uri fileUri, String name, File tmpDir,
-                                  AppRepository repository, ImportResult result) {
+    private boolean importTreeSis(Uri fileUri, String name, File tmpDir, ImportResult result) {
         File tmp = new File(tmpDir, "tree_" + System.nanoTime() + "_" + sanitizeName(name));
+        try {
+            copyUri(fileUri, tmp);
+            result.sisPackages.add(tmp);
+            result.sisNames.add(name);
+            result.sisOk++;
+            return true;
+        } catch (Exception e) {
+            tmp.delete();
+            result.failed.add(name + AppText.Glue.READ_FAILED_PREFIX + e.getMessage() + "）");
+            return false;
+        }
+    }
+
+    private boolean importTreeJar(Uri fileUri, String name, File tmpDir,
+                                  AppRepository repository, ImportResult result) {        File tmp = new File(tmpDir, "tree_" + System.nanoTime() + "_" + sanitizeName(name));
         try {
             copyUri(fileUri, tmp);
             if (!isValidJar(tmp)) {

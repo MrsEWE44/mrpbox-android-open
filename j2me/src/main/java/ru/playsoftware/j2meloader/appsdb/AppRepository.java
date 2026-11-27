@@ -138,6 +138,13 @@ public class AppRepository implements SharedPreferences.OnSharedPreferenceChange
 		execute(appItemDao.delete(item));
 	}
 
+	public void deleteByPath(String path) {
+		if (appItemDao == null) {
+			return;
+		}
+		execute(appItemDao.deleteByPath(path));
+	}
+
 	public void delete(List<AppItem> items) {
 		execute(appItemDao.delete(items));
 	}

@@ -32,10 +32,12 @@ keystore.properties
 # Generated packages and release artifacts
 # ---------------------------------------------------------------------------
 dist/
+app/release/
 *.apk
-!app/release/*.apk
 *.aab
 *.apk.sha256
+*.idsig
+*.dm
 
 # ---------------------------------------------------------------------------
 # Logs, temporary files and OS noise
